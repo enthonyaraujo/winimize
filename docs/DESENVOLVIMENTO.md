@@ -22,9 +22,13 @@ dotnet build Winimize.slnx -c Release
 dotnet run --project tests -c Release
 dotnet run --project tests -c Release -- --ui --local
 dotnet run --project tests -c Release -- --measure
+dotnet run --project tests -c Release -- --measure --soak
+dotnet run --project tests -c Release -- --survey
 ```
 
 O projeto de testes é um executável. O comando sem parâmetros usa um Registro simulado. `--ui` gera capturas em `artifacts/`, `--local` testa consultas de leitura e `--measure` mede a janela fora da tela. Os resultados de CPU e RAM incluem o processo de teste. Os testes não aplicam otimizações nem desinstalam produtos.
+
+A opção `--soak` com `--measure` mede 60 segundos em cada estado e alterna 20 vezes entre seções. A opção `--survey` executa a prévia rápida, o cancelamento, a análise longa de processos e a coleta local de dez amostras. Os testes de histórico protegem dados sintéticos em memória. Não execute outra compilação enquanto os testes estiverem abertos.
 
 Para testar consultas externas aos fabricantes, use os comandos opcionais abaixo.
 
@@ -40,6 +44,12 @@ A opção `--lenovo` consulta um catálogo de exemplo. A opção `--drivers` con
 Se alterar `Assets/Marca.xaml`, execute `.\tools\BuildIcon.ps1` para regenerar o ICO e o PNG. Os arquivos gerados acompanham o código e dispensam essa etapa nas compilações de rotina.
 
 Feche o Winimize e execute `.\tools\Publish.ps1`. O script compila a solução em Release, executa os testes básicos e atualiza `dist/Winimize.exe`. O Git ignora `dist/`, `artifacts/`, `bin/` e `obj/`. A captura em `docs/screenshots/` é uma cópia revisada para o README. Revise as imagens de teste antes de publicá-las, pois algumas telas podem exibir dados da máquina.
+
+## Critérios para novos ajustes
+
+- Mantenha escopo, impacto e destino na lista interna. Exija cópia válida antes de gravar e preserve políticas, tipos inesperados e mudanças externas. Confira compatibilidade, permissão, notificações e restauração de cada nova família antes de propor inclusão em Máximo.
+- Para estimar benefício, alterne cinco pares sem mudança e cinco pares com um ajuste isolado por cenário. Mantenha versões, arquivos, alimentação e tempo desde o logon constantes. Compare dispersão, capacidade de resposta e tempo de abertura. Repita se as distribuições se sobrepuserem.
+- Use máquinas físicas com diferentes capacidades de RAM para confirmar consumo. Em VMs descartáveis, simule interrupção, duas contas, falhas de gravação, tarefa expirada e acesso negado. Confira os arquivos, Registro, serviços, tarefas e proteções antes e depois.
 
 ## Limites da validação
 

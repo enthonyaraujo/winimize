@@ -5,8 +5,8 @@ using System.Security.Principal;
 
 namespace Winimize;
 
-internal record Pending(string Id, Reading Before, string Plan, bool WinimizeTask = false);
-internal static class Reports
+internal record Pending(string Id, Reading Before, string Plan, bool WinimizeTask = false, string[]? VerifyIds = null, string? Account = null);
+internal static partial class Reports
 {
     const string WaitFile = "aguardando.json", LastFile = "relatorio.json";
     static string TaskName(Pending item) => (item.WinimizeTask ? "Winimize" : "OtimizadorWindows") + "-Relatorio-" + WindowsIdentity.GetCurrent().User!.Value;
@@ -26,11 +26,22 @@ internal static class Reports
             from is null || to is null ? title + " · Indisponível" :
             $"{title}    {from.Value.ToString(fmt)} → {to.Value.ToString(fmt)} {unit}     ({(to - from):+0.##;-0.##;0})";
         return string.Join("\r\n", before.Plan, $"{a.Time:g}  →  {after.Time:g}", "", "Antes → depois  (variação)",
-            Line("RAM", a.Used, after.Used, "GB", "0.00"), Line("CPU média", a.Cpu, after.Cpu, "% · variação em p.p.", "0.0"),
+            Line("RAM usada", a.Used * 1024, after.Used * 1024, "MiB", "0.0"), Line("CPU média", a.Cpu, after.Cpu, "% · variação em p.p.", "0.0"),
             Line("Processos", a.Processes, after.Processes, ""), Line("Serviços ativos", a.Services, after.Services, ""),
-            "", "Amostras de dez segundos. Reiniciar, abrir programas e receber atualizações também altera os resultados.");
+            Line("Inicialização do Windows", a.State?.BootSeconds, after.State?.BootSeconds, "s", "0.0"),
+            "", Describe(a, after), "", "Resultado do conjunto, sem atribuição individual. Janela de dez segundos. Reiniciar, abrir programas e receber atualizações também altera os resultados.");
+    }
+    static FileStream Lock()
+    {
+        Directory.CreateDirectory(Local.Folder);
+        return new FileStream(Local.FilePath("medicao.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
     }
     public static void Cancel()
+    {
+        using var guard = Lock();
+        CancelLocked();
+    }
+    static void CancelLocked()
     {
         var prior = Waiting;
         if (prior == null) return;
@@ -48,10 +59,11 @@ internal static class Reports
         cleanup.Environment["WINOPT_COPY"] = path;
         Process.Start(cleanup)?.Dispose();
     }
-    public static void Schedule(Reading before, string title)
+    public static void Schedule(Reading before, string title, string[]? ids = null)
     {
-        Cancel();
-        var item = new Pending(Guid.NewGuid().ToString("N"), before, title, WinimizeTask: true);
+        using var guard = Lock();
+        CancelLocked();
+        var item = new Pending(Guid.NewGuid().ToString("N"), before, title, true, ids, WindowsIdentity.GetCurrent().User!.Value);
         Local.Save(WaitFile, item);
         try
         {
@@ -76,17 +88,24 @@ internal static class Reports
             action.Arguments = "--relatorio " + item.Id;
             service.GetFolder(@"\").RegisterTaskDefinition(TaskName(item), task, 2, sid, null, 3);
         }
-        catch { Cancel(); throw; }
+        catch { CancelLocked(); throw; }
     }
     internal static bool Rebooted(Pending p) => DateTime.Now.AddMilliseconds(-Environment.TickCount64) > p.Before.Time;
-    public static async Task<string?> Finish(string id)
+    public static async Task<string?> Finish(string id, bool interactive = false)
     {
         var p = Waiting;
-        if (p == null || p.Id != id || !Rebooted(p)) return null;
-        var result = Compare(p, await Meter.Sample());
+        if (p == null || p.Id != id || !Guid.TryParseExact(id,"N",out _) || !Rebooted(p)) return null;
+        if (p.Account != null && p.Account != WindowsIdentity.GetCurrent().User!.Value) return null;
+        var after = await Meter.Sample(interactive).ConfigureAwait(false);
+        var result = Compare(p, after);
+        try { result += "\r\n\r\n" + await Verify(p).ConfigureAwait(false); }
+        catch { result += "\r\nVerificação pós-logon incompleta. Consulte o estado atual."; }
+        using var guard = Lock();
         if (Waiting?.Id != id) return null;
+        try { Local.Save(Archive, History.Prepend(new Comparison(after.Time, p.Before, after, result, p)).Take(10).ToArray()); }
+        catch { result += "\r\nNão foi possível arquivar a comparação."; }
         Local.Save(LastFile, result);
-        Cancel();
+        CancelLocked();
         return result;
     }
 }

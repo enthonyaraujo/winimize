@@ -4,7 +4,7 @@ namespace Winimize;
 internal sealed partial class MainForm
 {
     const string Legacy = """
-        Opções originais · apenas para consulta
+        Acesse Otimização → Scripts originais e políticas para revisar e aplicar os ajustes disponíveis.
         1. Otimização completa · reúne jogos, políticas e limpeza.
         2. Jogos · serviços, energia, HAGS, Modo de Jogo, rede, captura e teclado.
         3. GPEDIT e privacidade · telemetria, compatibilidade, pesquisa, Edge, Widgets, Copilot, sincronização e atualizações.
@@ -12,13 +12,13 @@ internal sealed partial class MainForm
         5. Restauração · o BAT define padrões genéricos. O aplicativo só desfaz o que registrou.
         0. Sair.
 
-        O aplicativo não executa os arquivos originais. Abrir o BAT diretamente mantém os riscos anteriores.
+        Executar scripts abre os originais após confirmação. A execução integral tem riscos e não cria backup.
         • Exclusão da Steam no Defender pode deixar arquivos sem verificação.
         • Agrupar processos de serviços reduz o isolamento.
         • Restringir atualizações pode impedir correções.
         • Desativar serviços em lote pode afetar diagnósticos e dispositivos.
 
-        Nenhum serviço ou tarefa foi aprovado para alteração automática. São preservados nos três tipos de otimização até haver evidência de ganho e reversão segura.
+        A tela Scripts originais permite revisar os 21 serviços individualmente.
 
         """;
     DateTime[] cpuPeaks = [];
@@ -58,6 +58,6 @@ internal sealed partial class MainForm
         Row(Symbols.Globe, "Abas inativas", "Revise as exceções antes de suspender páginas que precisam continuar ativas.", "Ver instruções", () => Review("Economia de memória", "Cole o endereço na barra do navegador correspondente.\r\n\r\nEdge   ·   edge://settings/system\r\nRevise Guias em suspensão.\r\n\r\nChrome   ·   chrome://settings/performance\r\nRevise Economia de memória.\r\n\r\nPreserve exceções para chamadas, mensagens e sites importantes. Compare as mesmas abas antes e depois."));
         Row(Symbols.Monitor, "WSL 2 e Microsoft Defender", "Verifique a recuperação de cache e a disponibilidade do analisador da Microsoft.", "Consultar estado", () => _ = Run("Consultando recursos locais…", async () => Review("Estado local", await Scripts.Run("Health"))));
         Row(Symbols.Shield, "Analisador do Defender", "Se a CPU subir durante verificações, investigue o custo de arquivos e processos.", "Guia da Microsoft ↗", () => Open("https://learn.microsoft.com/pt-br/defender-endpoint/performance-analyzer-reference"));
-        Row(Symbols.List, "Scripts originais, serviços e tarefas", "Veja os 21 serviços, as tarefas visíveis e os ajustes bloqueados por segurança.", "Consultar inventário", () => _ = ReadOnlyJob("Consultando serviços e tarefas…", async token => Review("Auditoria de compatibilidade", Legacy + await Scripts.Run("Audit", RecentPeaks(), token: token))));
+        Row(Symbols.List, "Scripts originais, serviços e tarefas", "Consulte os 21 serviços, as tarefas visíveis e os riscos dos scripts originais.", "Consultar inventário", () => _ = ReadOnlyJob("Consultando serviços e tarefas…", async token => Review("Auditoria de compatibilidade", Legacy + await Scripts.Run("Audit", RecentPeaks(), token: token))));
     }
 }

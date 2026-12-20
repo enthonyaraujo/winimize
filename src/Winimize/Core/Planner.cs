@@ -42,6 +42,7 @@ internal sealed class Planner(IValues source, History history, Action<History> s
     {
         if (value == null) return true;
         if (value.Type != item.Target.Type) return false;
+        if (item.Id.StartsWith("legacy.")) return LegacyCatalog.Valid(item, value);
         if (value.Type == "Binary")
         {
             Span<byte> bytes = stackalloc byte[12];

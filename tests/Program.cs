@@ -18,6 +18,75 @@ internal sealed class Fake : IValues
 internal static class Test
 {
     static int failures;
+    static void TestOriginals()
+    {
+        var rows = LegacyCatalog.Items;
+        // A new command in any script needs review even when the number of registry values is unchanged.
+        string[] reviewed = [
+            "03633A37DFA84A915F39EEDE6A7A72FCCDCDC0D7A9D00B674126A3BA37D576BD",
+            "122837889820E683A210F7B6A542E795E22E0DD5555136B9781DB9BC945FC6FD",
+            "2956B62DC050E25EE35DB1BF9694187449CD41510C0F6F18DABCB990D98A08A9"];
+        for (int i=0;i<reviewed.Length;i++)
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(LegacyCatalog.Read(LegacyCatalog.Files[i]).ReplaceLineEndings("\n"));
+            Check(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))==reviewed[i],
+                "comandos revisados · "+LegacyCatalog.Files[i]);
+        }
+        string bat = LegacyCatalog.Read("Otimizador_Gamer.bat");
+        int adds = bat.Split(":RESTAURAR_TUDO")[0].Split('\n').Count(x=>x.StartsWith("reg add "));
+        Check(rows.Count(x=>x.Module!="Serviços") == adds && rows.Select(x=>x.Setting.Id).Distinct().Count() == rows.Length, "cobertura de todos os reg add dos módulos do BAT");
+        Check(rows.Count(x=>x.Module=="GPEDIT")==47 && rows.Count(x=>x.Source.Contains("PowerShell"))==44,
+            "GPEDIT · 47 valores do BAT e 44 do PowerShell");
+        Check(LegacyCatalog.Read(LegacyCatalog.Files[2]).Contains("otimizar_gpedit.ps1") && LegacyCatalog.Read("README.md").Contains("Otimizador_Gamer.bat"), "launcher e documentação originais incorporados");
+        Check(LegacyCatalog.Services.Length == 21 && LegacyCatalog.Services.Contains("DoSvc") && bat.Contains(LegacyTools.High), "serviços e energia do BAT");
+        Check(LegacyTools.Schemes.All(id=>bat.Contains("/setactive "+id)) && LegacyTools.SelectPlan(LegacyTools.Schemes.Reverse())==LegacyTools.Schemes[0]
+            && LegacyTools.SelectPlan([LegacyTools.High])==LegacyTools.High && LegacyTools.SelectPlan(["inexistente"])==null,"ordem dos três planos originais e ausência de plano compatível");
+        Check(rows.Length==87 && rows.Count(r=>r.Module=="Jogos")==19 && rows.Count(r=>r.Module=="Serviços")==21 &&
+            rows.All(x=>LegacyValues.Restriction(x.Setting,x.Machine,false,null)==null && LegacyCatalog.Valid(x.Setting,x.Setting.Target)),
+            "87 ajustes individuais com destino e tipo conferidos");
+        Check(LegacyCatalog.Services.All(name=>LegacyServices.Check(name,3,false,true)==null) &&
+            LegacyServices.Check("desconhecido",3,false,true)!=null && LegacyServices.Check("PhoneSvc",3,false,false)!=null &&
+            LegacyServices.Check("MapsBroker",2,true,true)!=null,"21 serviços conhecidos e verificações de compatibilidade");
+        Check(rows.Where(x=>x.Setting.Name is "AutoDownload" or "AUOptions" or "LoggingDisabled" or "SvcHostSplitThresholdInKB").All(x=>x.Advanced), "atualizações, logs e isolamento sinalizados");
+        Check(OriginalScripts.Sources(OriginalScript.Menu).SequenceEqual(["Otimizador_Gamer.bat"]) &&
+            OriginalScripts.Sources(OriginalScript.Policies).SequenceEqual(["executar_otimizar_gpedit.bat","otimizar_gpedit.ps1"]),
+            "menu e lançador usam exclusivamente os originais incorporados");
+        foreach (var script in Enum.GetValues<OriginalScript>())
+        {
+            var info = OriginalScripts.StartInfo(script,Environment.SystemDirectory);
+            Check(info.FileName==Path.Combine(Environment.SystemDirectory,"cmd.exe") && info.Arguments=="/d /c "+OriginalScripts.Sources(script)[0] &&
+                OriginalScripts.Warning(script).Contains("Restaurar itens"),"prévia sem executar · "+script);
+        }
+        Check(LegacyCatalog.Valid(rows.Single(x=>x.Setting.Name=="NetworkThrottlingIndex").Setting,Value.Dword(10)) &&
+            LegacyCatalog.Valid(rows.First(x=>x.Setting.Name=="Flags").Setting,new("String","510")) &&
+            LegacyCatalog.Valid(rows.Single(x=>x.Setting.Name=="SFIO Priority").Setting,new("String","Normal")),
+            "tipos de dados do BAT e valores anteriores de rede, acessibilidade e prioridade");
+        var fake = new Fake();
+        var backups = new History();
+        var p = new Planner(fake,backups,_=>{});
+        var settings = rows.Select(x=>x.Setting).ToArray();
+        var ids = settings.Select(x=>x.Id).ToHashSet();
+        var keyboard = settings.Single(x=>x.Name=="KeyboardSpeed");
+        foreach (var s in rows.Where(x=>x.Module=="Serviços")) fake.Values[s.Setting.Id]=Value.Dword(3);
+        var prior = new Value("String","12");
+        var edge = settings.Single(x=>x.Name=="StartupBoostEnabled");
+        fake.Values[keyboard.Id] = prior;
+        fake.Values[edge.Id] = edge.Target;
+        Check(LegacyValues.Restriction(edge,true,false,Value.Dword(1))!=null && LegacyValues.Restriction(edge,true,true,null)!=null &&
+            LegacyValues.Restriction(edge,false,false,null)!=null && LegacyValues.Restriction(edge with {Path="Outra"},true,false,null)!=null,
+            "bloqueia política divergente, gestão externa, escopo errado e caminho forjado");
+        Check(!LegacyCatalog.Valid(keyboard,new("String","32")) && !LegacyCatalog.Valid(edge with {Name="outro"},edge.Target),"rejeita valor fora da faixa e nome forjado");
+        var plan = p.Plan(settings,ids);
+        Check(plan.Changes.Count==settings.Length-1 && fake.Writes==0,"prévia dos originais sem escrita");
+        p.Apply(plan);
+        Check(!backups.Changes.ContainsKey(edge.Id) && !p.Plan(settings,ids).HasWrites && fake.Values[keyboard.Id]==keyboard.Target, "reaplicação idempotente e política anterior sem posse");
+        p.Apply(p.Plan([keyboard],new HashSet<string>(),true));
+        Check(fake.Values[keyboard.Id]==prior && backups.Changes.Count==settings.Length-2,"desfazer só o item escolhido preserva as outras opções");
+        var changed = settings.Single(x=>x.Name=="LetAppsRunInBackground");
+        fake.Values[changed.Id]=Value.Dword(1);
+        p.Apply(p.Plan(settings,new HashSet<string>(),true));
+        Check(backups.Changes.Count==1 && fake.Values[changed.Id]==Value.Dword(1) && fake.Values[edge.Id]==edge.Target, "restauração preserva mudança externa e política preexistente");
+    }
     static void Check(bool ok, string title)
     {
         Console.WriteLine((ok ? "OK " : "FALHA ") + title);
@@ -29,6 +98,7 @@ internal static class Test
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
+        TestOriginals();
         var db = new Fake();
         var h = new History();
         var planner = new Planner(db, h, _ => { });
@@ -444,6 +514,55 @@ internal static class Test
             using var bmp = new Bitmap(f.ClientSize.Width, f.ClientSize.Height);
             f.Controls[0].DrawToBitmap(bmp, f.ClientRectangle);
             bmp.Save("artifacts/" + name + ".png", ImageFormat.Png);
+        }
+        Set("tab",8);
+        typeof(MainForm).GetMethod("Render",flags)!.Invoke(f,null);
+        var originals = content.Controls.OfType<OptionList>().Single();
+        Check(originals.Items.Count == LegacyCatalog.Items.Length && originals.CheckedItems.Count == 0,"scripts originais abrem sem seleção");
+        foreach (var row in originals.ReadOnlyRows) row.Checked = true;
+        Check(originals.CheckedItems.Count == 0,"interface bloqueia itens protegidos e de outra conta");
+        var markAll = content.Controls.OfType<Button>().Single(b=>b.Text=="Marcar todos");
+        markAll.PerformClick();
+        Check(originals.CheckedItems.Count == originals.Items.Count - originals.ReadOnlyRows.Count &&
+            originals.CheckedItems.Cast<ListViewItem>().All(r=>!((LegacyItem)r.Tag!).Machine),"marcar todos respeita o escopo da conta");
+        markAll.PerformClick();
+        Check(originals.CheckedItems.Count==0,"desmarcar todos sem gravação");
+        using (var review = f.BuildOriginalDialog())
+        {
+            var picker = review.Controls.OfType<ComboBox>().Single();
+            var launch = review.Controls.OfType<Button>().Single();
+            var source = review.Controls.OfType<TextBox>().Single();
+            Check(picker.Items.Count==4 && launch.Enabled && source.ReadOnly && source.Text.Contains(":SUB_JOGOS"),
+                "prévia inicial mostra o BAT e exige ação explícita");
+            picker.SelectedIndex=1;
+            Check(source.Text.Contains("Set-RegPolicy") && launch.Enabled,"prévia do PowerShell");
+            picker.SelectedIndex=2;
+            Check(source.Text.Contains("otimizar_gpedit.ps1") && launch.Enabled,"prévia do lançador original");
+            picker.SelectedIndex=3;
+            Check(!launch.Enabled,"README disponível apenas para leitura");
+        }
+        Check(content.Controls.Cast<Control>().Where(c=>c.Visible).All(c=>c.Right<=content.Width && c.Bottom<=content.Height),"scripts cabem na janela estreita");
+        using (var bmp = new Bitmap(f.ClientSize.Width,f.ClientSize.Height))
+        {
+            f.Controls[0].DrawToBitmap(bmp,f.ClientRectangle);
+            bmp.Save("artifacts/originais.png",ImageFormat.Png);
+        }
+        Set("legacyTools",true);
+        typeof(MainForm).GetMethod("Render",flags)!.Invoke(f,null);
+        Check(content.Controls.OfType<OptionList>().Single().Items.Count >= 14,"ferramentas de energia, limpeza e serviços");
+        Set("legacyTools",false);
+        using (var admin = new MainForm(machine:true) { ShowInTaskbar=false, StartPosition=FormStartPosition.Manual, Location=new(-8000,-8000), Opacity=0 })
+        {
+            admin.Show(); Application.DoEvents();
+            var canvas = (Panel)typeof(MainForm).GetField("canvas",flags)!.GetValue(admin)!;
+            var pc = canvas.Controls.OfType<OptionList>().Single();
+            Check(pc.CheckedItems.Count==0 && pc.Items.Count==LegacyCatalog.Items.Count(x=>x.Machine) &&
+                pc.Items.Cast<ListViewItem>().All(r=>((LegacyItem)r.Tag!).Machine), "janela de políticas do PC só exibe ajustes de máquina, sem seleção");
+            canvas.Controls.OfType<Button>().Single(x=>x.Text=="Serviços").PerformClick();
+            Check(pc.SelectedItems.Count==1 && ((LegacyItem)pc.SelectedItems[0].Tag!).Module=="Serviços" && pc.CheckedItems.Count==0,"atalho de serviços não altera a seleção");
+            using var snapshot = new Bitmap(admin.ClientSize.Width,admin.ClientSize.Height);
+            admin.Controls[0].DrawToBitmap(snapshot,admin.ClientRectangle);
+            snapshot.Save("artifacts/servicos.png",ImageFormat.Png);
         }
         Set("tab",4);
         var fakeRows = Enumerable.Range(1,14).Select(i => new ProcessRow(new Observation(new(i,1),

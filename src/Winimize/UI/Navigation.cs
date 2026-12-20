@@ -49,7 +49,7 @@ internal sealed partial class MainForm
         }
         Link(0, "Recolher ou expandir menu", Glyph.Menu, () => { collapsed = !compact; expandNarrow = compact; Arrange(); });
         int index = 1;
-        foreach (var (page, title, icon) in Sections) Link(index++, title, icon, () => Navigate(page), tab == page);
+        foreach (var (page, title, icon) in Sections) Link(index++, title, icon, () => Navigate(page), tab == page || tab == 8 && page == 6);
         Link(-2, "Hardware", Glyph.System, HardwareDetails);
         Link(-1, "Aparência", Glyph.Theme, () => Navigate(7), tab == 7);
     }
@@ -86,11 +86,12 @@ internal sealed partial class MainForm
         canvas.SuspendLayout();
         int top = S(adminView ? 30 : 96);
         int minHeight = S(675) - top;
-        bool flexible = tab == 4 && showSurvey || tab == 1 && scanned && launches.Length > 0;
-        int extraY = Math.Max(flexible ? -S(110) : 0, canvas.Height - minHeight);
+        bool flexible = tab == 8 || tab == 4 && showSurvey || tab == 1 && scanned && launches.Length > 0;
+        int shrink = S(tab == 8 && adminView ? 176 : 110);
+        int extraY = Math.Max(flexible ? -shrink : 0, canvas.Height - minHeight);
         int extraX = Math.Max(0, canvas.Width - S(948) - (canvas.Height < minHeight ? SystemInformation.VerticalScrollBarWidth : 0));
         if (flexible) extraX = Math.Max(-S(258), canvas.Width - S(948));
-        canvas.AutoScrollMinSize = flexible ? new(S(690), minHeight - S(110)) : new(S(948), minHeight);
+        canvas.AutoScrollMinSize = flexible ? new(S(690), minHeight - shrink) : new(S(948), minHeight);
         var scroll = canvas.AutoScrollPosition;
         foreach (var (control, rect) in originalBounds)
         {
@@ -118,13 +119,30 @@ internal sealed partial class MainForm
             }
             if (flexible && extraX < 0)
             {
-                if (rect.Y == S(119)) w = S(305);
+                if (tab == 8)
+                {
+                    if (rect.Y == S(119)) w = S(211);
+                    if (rect.Y == S(124))
+                    {
+                        int i = rect.X < S(400) ? 0 : rect.X < S(650) ? 1 : 2;
+                        x = S(238 + 142*i) + extraX + S(258);
+                        w = S(i == 2 ? 142 : 136);
+                    }
+                    if (control == status) w = Math.Max(S(80),w);
+                    else if (!legacyTools && control is Button && rect.Y == S(617))
+                    {
+                        int i = rect.X < S(400) ? 0 : rect.X < S(500) ? 1 : rect.X < S(700) ? 2 : 3;
+                        x = S(new[]{157,247,390,484}[i]) + extraX + S(258);
+                        w = S(new[]{84,137,88,180}[i]);
+                    }
+                }
+                else if (rect.Y == S(119)) w = S(305);
                 if (tab == 4 && rect.Y == S(172) && rect.X >= S(390))
                 {
                     x = S(393);
                     w = S(529) + extraX;
                 }
-                if ((rect.Y == S(124) || rect.Y == S(126)) && rect.X >= S(390))
+                if (tab != 8 && (rect.Y == S(124) || rect.Y == S(126)) && rect.X >= S(390))
                 {
                     x = S(rect.X < S(700) ? 613 : 771) + extraX;
                     w = S(rect.X < S(700) ? 148 : 151);
@@ -136,11 +154,13 @@ internal sealed partial class MainForm
             {
                 if (flexible)
                 {
-                    int[] widths = tab == 4 ? [200,68,86,106,106,120,78] : [236,129,145,100,102];
-                    int[] compactWidths = tab == 4 ? [117,51,68,79,80,85,59] : [147,82,115,70,81];
+                    int[] widths = tab == 8 ? legacyTools ? [250,158] : [269,85,82,88,157] :
+                        tab == 4 ? [200,68,86,106,106,120,78] : [236,129,145,100,102];
+                    int[] compactWidths = tab == 8 ? legacyTools ? [200,144] : [203,69,64,68,116] :
+                        tab == 4 ? [117,51,68,79,80,85,59] : [147,82,115,70,81];
                     double ratio = Math.Clamp(-extraX / (double)S(258), 0, 1);
                     for (int i = 0; i < widths.Length; i++)
-                        list.Columns[i].Width = S((int)Math.Round(widths[i] + (compactWidths[i]-widths[i])*ratio)) + Math.Max(0,extraX) / widths.Length;
+                        list.Columns[i].Width = S((int)Math.Round(widths[i] + (compactWidths[i]-widths[i])*ratio)) + Math.Max(0,extraX) / (widths.Length + (tab == 8 ? 3 : 0));
                 }
                 int occupied = list.Columns.Cast<ColumnHeader>().SkipLast(1).Sum(c => c.Width);
                 list.Columns[list.Columns.Count - 1].Width = Math.Max(S(flexible ? 60 : 108), list.ClientSize.Width - occupied);

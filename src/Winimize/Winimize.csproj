@@ -19,5 +19,6 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Scripts\*.ps1" />
+    <EmbeddedResource Include="..\..\legacy\*.bat;..\..\legacy\*.ps1;..\..\legacy\README.md" LogicalName="Legacy.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

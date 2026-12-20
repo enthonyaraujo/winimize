@@ -127,14 +127,15 @@ internal sealed partial class MainForm : Form
             fonts[(size, bold)] = f = new Font(bold ? "Segoe UI Semibold" : "Segoe UI", size, FontStyle.Regular);
         return f;
     }
-    public MainForm(string? selection = null)
+    public MainForm(string? selection = null, bool machine = false, bool tools = false, int? original = null)
     {
-        bool adminOnly = selection != null;
+        legacyTools = tools;
+        bool adminOnly = selection != null || machine;
         if (selection != null)
             chosen.UnionWith(Catalog.All.Where((item, index) => selection[index] == '1'));
         Text = "Winimize";
         adminView = adminOnly;
-        tab = adminOnly ? 3 : 0;
+        tab = machine ? 8 : adminOnly ? 3 : 0;
         history = adminOnly ? new() : Backups.Read();
         planner = new(new UserRegistry(), history, Backups.Save);
         settings = adminOnly ? [] : [.. Profiles.Items, .. Profiles.BackgroundItems(history)];
@@ -169,6 +170,11 @@ internal sealed partial class MainForm : Form
         Shown += async (_, _) =>
         {
             Render();
+            if (machine)
+            {
+                if (original is >= 0 and <= 2) { originalIndex = original.Value; LegacyFiles(); }
+                return;
+            }
             if (adminView) { await Run("Inventariando todas as contas…", ScanApps); return; }
             _ = LoadHardware();
         };
@@ -395,6 +401,7 @@ internal sealed partial class MainForm : Form
                 case 5: ReportPage(); break;
                 case 6: OptimizationPage(); break;
                 case 7: Appearance(); break;
+                case 8: LegacyPage(); break;
             }
             Rule(602);
             foreach (Control c in canvas.Controls)

@@ -6,7 +6,7 @@ internal sealed partial class MainForm
     void OptimizationPage()
     {
         Txt("Tipo de otimização", 26, 119, 300, 45, 16, Ink, true);
-        if (mode == 1) Txt("Marque para desativar ou limitar.", 285, 121, 295, 40, 9.5f, Soft);
+        Btn("Scripts originais e políticas", 313, 124, 255, () => Navigate(8), symbol: Symbols.List);
         var saved = Txt("", 582, 121, 340, 40, 10, Soft, true);
         saved.TextAlign = ContentAlignment.MiddleRight;
         for (int i = 0; i < modes.Length; i++)

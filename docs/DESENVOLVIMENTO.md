@@ -13,7 +13,7 @@ Use Windows x64 e o SDK .NET 10. Abra [Winimize.slnx](../Winimize.slnx) no Visua
 | [Scripts](../src/Winimize/Scripts/) | Scripts PowerShell incorporados ao executável |
 | [Assets](../src/Winimize/Assets/) | Fonte vetorial do ícone e arquivos ICO e PNG |
 
-O projeto incorpora somente os arquivos `Scripts/*.ps1`. O leitor em `Services/Scripts.cs` localiza cada recurso pelo nome `Winimize.Scripts.<nome>.ps1`. O conteúdo de `legacy/` fica fora do projeto.
+O leitor em `Services/Scripts.cs` localiza os recursos `Winimize.Scripts.<nome>.ps1`. O projeto também incorpora os arquivos originais em `Legacy.<arquivo>`. O catálogo valida os destinos dos ajustes e os testes conferem os comandos revisados. `Services/OriginalScripts.cs` usa apenas nomes fixos incorporados. A janela elevada exige confirmação antes de executar e remove os arquivos temporários ao terminar. Os testes de interface e planejamento não executam os scripts.
 
 ## Compilar e testar
 

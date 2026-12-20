@@ -23,4 +23,15 @@ foreach($base in @([Environment]::GetFolderPath('ProgramFilesX86'),$env:ProgramF
     if(Test-Path -LiteralPath (Join-Path $base 'Microsoft OneDrive\OneDrive.exe')){$products+='Microsoft OneDrive'}
 }
 if(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\OneDrive\OneDrive.exe')){$products+='Microsoft OneDrive'}
-[pscustomobject]@{Current=$current; Future=$future; Optional=$optional; Products=@($products | Sort-Object -Unique); Blocked=$blocked; Unknown=$unknown; Scope=if($admin){'contas atuais'}else{'conta atual'}} | ConvertTo-Json -Compress
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$self=@()
+$other=@()
+if($admin){
+    foreach($pkg in $installed){
+        foreach($user in $pkg.PackageUserInformation){
+            if($user.InstallState -ne 'Installed'){continue}
+            if([string]$user.UserSecurityId -eq $sid){$self+=$pkg.Name}else{$other+=$pkg.Name}
+        }
+    }
+}
+[pscustomobject]@{Self=$self; Other=if($admin){,$other}else{$null}; Current=$current; Future=$future; Optional=$optional; Products=@($products | Sort-Object -Unique); Blocked=$blocked; Unknown=$unknown; Scope=if($admin){'contas atuais'}else{'conta atual'}} | ConvertTo-Json -Compress

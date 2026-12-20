@@ -24,6 +24,7 @@ internal sealed partial class MainForm
             if (helper == null) return;
             await helper.WaitForExitAsync();
             if (IsDisposed || Disposing) return;
+            InvalidateHardware();
             if (tab == 3 && !busy) await Run("Atualizando o estado dos aplicativos…", ScanApps);
         }
         catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { }
@@ -88,7 +89,7 @@ internal sealed partial class MainForm
         {
             if (list.SelectedItems.Count == 0) { Warn("Selecione uma linha."); return; }
             var item = (AppItem)list.SelectedItems[0].Tag!;
-            var detail = item.Impact + "\r\n\r\n" + (inventory == null ? "Consulte a instalação para identificar pacotes." : Catalog.Status(item, inventory) + "\r\n" + string.Join("\r\n", Catalog.Resolve(item, inventory)));
+            var detail = item.Impact + "\r\n\r\n" + (inventory == null ? "Consulte a instalação para identificar pacotes." : Catalog.Status(item, inventory) + "\r\n" + Catalog.Scopes(item, inventory) + "\r\n" + string.Join("\r\n", Catalog.Resolve(item, inventory)));
             if (item.Name == "Office 365 completo") detail += "\r\nPara MSI ou Clique para Executar, desinstale a suíte inteira pelo Windows. Isso afeta as contas que a usam. Não cancela a assinatura.\r\n" + Products();
             if (item.Name == "Microsoft Edge") detail += "\r\nSe Desinstalar estiver indisponível na região ou edição atual, use as opções de segundo plano em Otimização. Não remova o WebView2.";
             if (item.Name == "OneDrive") detail += "\r\nVerifique todas as contas do OneDrive. A ferramenta não consegue validar arquivos pendentes ou apenas na nuvem.";
@@ -129,13 +130,20 @@ internal sealed partial class MainForm
         {
             var prior = inventory;
             await ScanApps();
-            if (selected.Any(x => !Catalog.Inspect(x, inventory).Selectable || Catalog.Status(x, prior) != Catalog.Status(x, inventory!) || !Catalog.Resolve(x, prior).SequenceEqual(Catalog.Resolve(x, inventory!))))
+            if (selected.Any(x => !Catalog.Inspect(x, inventory).Selectable || Catalog.Status(x, prior) != Catalog.Status(x, inventory!) || Catalog.Scopes(x, prior) != Catalog.Scopes(x, inventory!) || !Catalog.Resolve(x, prior).SequenceEqual(Catalog.Resolve(x, inventory!))))
                 throw new InvalidOperationException("O inventário mudou. Revise novamente.");
             var log = await Scripts.Run("RemoveApps", string.Join('|', targets), 1800);
             inventory = null;
             chosen.Clear();
-            Review("Resultado · confira falhas e reinicializações", log + "\r\n\r\nEtapas manuais pendentes\r\n" + string.Join("\r\n", selected.Where(x => x.Guide != null).Select(x => x.Name)));
-            await ScanApps();
+            string verified;
+            try
+            {
+                await ScanApps();
+                verified = string.Join("\r\n", selected.Select(x => Catalog.AfterRemoval(x, prior, inventory!)));
+            }
+            catch { verified = "Não foi possível verificar o resultado. Atualize a lista."; }
+            Review("Verificação após a remoção", verified + "\r\n\r\n" + log +
+                "\r\n\r\nEtapas manuais pendentes\r\n" + string.Join("\r\n", selected.Where(x => x.Guide != null).Select(x => x.Name)));
         });
     }
 }

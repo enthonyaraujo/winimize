@@ -6,7 +6,7 @@ internal record AppItem(string Name, string Impact, string Targets = "", string?
     public bool Default => Name != "Microsoft Edge";
 }
 internal record Inventory(string[] Current, string[] Future, string[] Optional, string[] Products, string Scope,
-    string[]? Blocked = null, string[]? Unknown = null);
+    string[]? Blocked = null, string[]? Unknown = null, string[]? Self = null, string[]? Other = null);
 internal record AppState(string Presence, string Scope, bool Present = false, bool Selectable = false, bool Absent = false);
 internal static class Catalog
 {
@@ -124,6 +124,22 @@ internal static class Catalog
         if (item.Guide != null && item.Name is not ("Windows Hello Facial" or "Media Features" or "Family"))
             return new("Não detectado", "conferir em Detalhes");
         return new("Ausente", item.Ids.Any(id => id.Contains(':')) ? "computador" : inv.Scope, Absent: true);
+    }
+    internal static string Scopes(AppItem item, Inventory inv)
+    {
+        if (!item.Ids.Any(id => !id.Contains(':'))) return Inspect(item, inv).Scope;
+        string State(string[]? ids) => ids == null || item.Ids.Any(id => Has(inv.Unknown, id)) ? "não verificado" :
+            item.Ids.Any(id => Has(ids, id)) ? "presente" : "ausente";
+        bool admin = inv.Scope == "contas atuais";
+        return $"Pacotes · esta conta {State(admin ? inv.Self : inv.Current)} · outras {State(inv.Other)} · novas {State(admin ? inv.Future : null)}";
+    }
+    internal static string AfterRemoval(AppItem item, Inventory prior, Inventory now)
+    {
+        var remaining = Inspect(item, now);
+        var outcome = !Resolve(item, prior).Any() ? "Revisão manual" :
+            remaining.Present || Resolve(item, now).Any() || remaining.Presence.Contains("Protegido") ? "Remoção parcial ou pendente" :
+            remaining.Absent ? "Ausência confirmada" : "Confira manualmente";
+        return item.Name + " · " + outcome + " · " + Scopes(item, now);
     }
     public static string Status(AppItem item, Inventory inv)
     {

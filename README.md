@@ -10,6 +10,8 @@ O Winimize é um aplicativo portátil para Windows x64. Acompanhe o uso de CPU e
 2. Em **Otimização**, escolha **Conservador**, **Personalizado** ou **Máximo**. Confira as ações e os efeitos, depois clique em **Aplicar otimização**.
 3. Se uma comparação tiver sido agendada, reinicie o computador quando for conveniente e entre na mesma conta. Consulte o resultado em **Relatório**.
 
+Para investigar o consumo antes de escolher, abra **Diagnóstico → Analisar por 30 s** e **Inicialização → Verificar entradas**. Confira os programas com maior impacto e marque individualmente os que deseja impedir de abrir no logon. **Relatório** reúne comparações recentes e exporta métricas em JSON.
+
 Os ajustes de desempenho preservam o Defender e as atualizações do Windows. A remoção de aplicativos é uma ação independente e pode apagar dados locais. Restaurar ajustes de desempenho não reinstala aplicativos.
 
 Consulte o [guia de uso](docs/USO.md) para entender os tipos de otimização, a restauração, as fontes oficiais de drivers e os limites de cada operação.

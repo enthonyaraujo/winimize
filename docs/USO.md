@@ -4,14 +4,14 @@
 
 1. Abra **Winimize.exe** normalmente. A tela **Início** mostra os dados do computador. Use o botão no topo do menu para recolher ou expandir os rótulos. Em **Aparência**, escolha **Windows** para acompanhar o modo claro ou escuro dos aplicativos do sistema. Para manter um tema fixo, escolha **Grafite** (padrão), **Preto** ou **Claro**. O aplicativo lembra o tema.
 2. Abra **Otimização** pelo menu ou pelo cartão em **Início**. Escolha **Conservador**, **Personalizado** ou **Máximo**. A lista mostra o que vai mudar, o que será mantido e o que já está configurado. No tipo Personalizado, marque o que quer desativar ou limitar. **Ver detalhes** explica os efeitos. Trocar a seleção na tela não grava nada.
-3. Feche os demais programas e clique uma vez em **Aplicar otimização**. Se houver mudanças, a medição inicial dura dez segundos. Os ajustes ficam salvos para a conta atual ao fechar o executável e após reiniciar. Alguns só entram em vigor no próximo logon. Se tudo já estiver configurado, o aplicativo salva apenas a escolha e preserva qualquer medição pendente. Reinicie quando for conveniente e entre na mesma conta para concluir uma comparação agendada.
+3. Feche os demais programas e clique uma vez em **Aplicar otimização**. Se houver mudanças, a medição procura dez amostras estáveis por até vinte segundos, seguida da consulta local de serviços e proteções. Os ajustes ficam salvos para a conta atual ao fechar o executável e após reiniciar. Alguns só entram em vigor no próximo logon. Se tudo já estiver configurado, o aplicativo salva apenas a escolha e preserva qualquer medição pendente. Reinicie quando for conveniente e entre na mesma conta para concluir uma comparação agendada.
 4. Em **Relatório**, verifique o resultado ou cancele uma coleta pendente. O agendador tenta iniciar uma cópia temporária sem elevação, com gatilho de logon válido por sete dias. Ao concluir, o aplicativo tenta remover a tarefa e a cópia. Se a tarefa expirar, houver bloqueios ou a coleta falhar, verifique a pendência nessa seção. Uma restrição do Agendador pode impedir a comparação automática.
 
 ### Indicadores do painel
 
 A cada três segundos, o painel atualiza CPU, GPU, RAM, processos, tempo ligado e tráfego de rede. O monitoramento pausa ao minimizar ou mudar de seção. A GPU indica o mecanismo mais ocupado entre as placas. A rede soma envio e recebimento dos adaptadores ativos. Um traço indica que a leitura ainda não está disponível.
 
-Ao abrir a janela, o aplicativo consulta o hardware, a capacidade e o espaço livre da unidade do Windows, as entradas distintas do menu Iniciar e os serviços em execução. A contagem de **Aplicativos** pode ser diferente do número de itens disponíveis para remoção. Clique nos cartões para abrir os detalhes ou a seção correspondente.
+Depois de exibir a janela, o aplicativo consulta o hardware, a capacidade e o espaço livre da unidade do Windows, as entradas distintas do menu Iniciar e os serviços em execução. A contagem de **Aplicativos** pode ser diferente do número de itens disponíveis para remoção. Clique nos cartões para abrir os detalhes ou a seção correspondente. Em **Hardware → Atualizar**, renove os dados estáticos. Sair da seção suspende a consulta do painel.
 
 ### Tipos de otimização e restauração
 
@@ -27,11 +27,33 @@ Nenhum tipo desinstala aplicativos nem executa os scripts legados. Os ajustes de
 
 Aplicar outro tipo de otimização restaura os ajustes exclusivos do tipo anterior que continuem com os valores gravados pelo aplicativo. A restauração preserva alterações externas detectadas e pode ser parcial quando um item deixa de estar disponível. Não recupera estados anteriores ao primeiro uso, nem reinstala aplicativos. As escolhas de **Inicialização** têm botão de restauração próprio.
 
+**Desfazer itens** oferece restauração por recurso, categoria ou conjunto ainda ativo de uma aplicação. A prévia mostra os campos e os valores anteriores. O Winimize preserva uma alteração externa ou um destino não confirmado. Uma restauração parcial pode deixar diferenças entre o tipo salvo e o estado atual. Confira a prévia antes de reaplicar. As opções de inicialização continuam separadas.
+
+As cópias anteriores continuam legíveis. Após uma gravação explícita, o histórico de restauração é protegido pela conta do Windows com DPAPI. Preserve a conta, o perfil e a pasta de dados. Outra conta ou uma versão anterior do aplicativo pode não conseguir ler o novo formato. O histórico de comparações é independente dessas cópias.
+
+Em **Personalizado**, Copilot, Microsoft 365 Copilot, Teams e Clipchamp podem aparecer como opcionais quando há pacote registrado e permissão conhecida nesta conta. Eles não entram automaticamente em **Máximo**. Confirme a permissão nas Configurações depois da aplicação. Uma versão desktop pode exigir ajuste no próprio aplicativo. Preservar mensagens, lembretes e sincronização depende de manter as permissões necessárias.
+
 ### Inicialização e diagnóstico
 
 As entradas de Run, atalhos e tarefas de logon visíveis podem repetir executável e argumentos. A comparação é uma pista para revisar a origem. Só entradas opcionais reconhecidas da conta atual permitem desativação individual. Confira o resultado no próximo logon. Entradas de terceiros desconhecidas, serviços e tarefas são apenas inventariados. Nenhum dos 21 serviços antigos foi validado para desativação automática.
 
+**Verificar entradas** consulta também entradas temporárias e tarefas declaradas em pacotes. A presença de uma declaração não comprova execução. As novas origens são informativas. Para alterar uma entrada, o Winimize verifica entre outros critérios a assinatura, a editora esperada e a origem na conta atual. Se não puder confirmar o destino, use **Configurações**. As entradas de terceiros começam desmarcadas nos três tipos.
+
+O impacto do logon usa o registro local StartupInfo quando acessível e com associação única. **Detalhes** mostra a data e o custo observado. Um traço indica dado ausente ou ambíguo. A coluna de RAM mostra o maior processo ativo com o mesmo caminho, em MiB. O programa pode ter sido aberto manualmente. Desativar a entrada não encerra aplicativos. Revise o efeito no próximo logon. Em **Detalhes** é possível restaurar uma entrada individual.
+
 **Diagnóstico** mede processos sem encerrá-los, orienta sobre abas inativas e modo de eficiência, consulta o WSL 2 e o Defender e aponta o guia do analisador da Microsoft. As orientações exigem ação manual nos programas correspondentes. A interface preserva Defender, exclusões, firewall, atualizações e isolamento dos serviços.
+
+Use **Analisar por 30 s** para coletar trinta intervalos, com tempo adicional para enumerar os processos. Confira CPU média, percentil 95 quando há pelo menos 24 intervalos válidos, memória residente, memória privada comprometida e taxa de entrada e saída. Essa taxa inclui operações que não acessam o disco. Processos inacessíveis ou encerrados podem ficar de fora. A prévia de 2,2 segundos continua disponível em **Medir processos**.
+
+As recomendações consideram memória física, uso médio e atividade de processos observados. As sugestões baseadas em nomes são pistas. O usuário decide se quer revisar indexação, sincronização, WSL, navegadores ou programas de inicialização. Alterar as pastas sincronizadas do OneDrive pode retirar cópias locais. Confira o envio completo e o acesso na nuvem antes de qualquer mudança. A auditoria de tarefas indica repetições, horários e intervalos curtos. Durante dez minutos, a auditoria pode sinalizar a última execução de uma tarefa a até três segundos de uma leitura de CPU dez pontos percentuais acima da mediana. A coincidência não prova a causa. A CPU de um processo compartilhado não identifica o serviço responsável.
+
+### Como conferir o resultado
+
+1. Veja se o valor foi gravado e relido. Políticas da máquina e falhas de acesso ficam identificadas na prévia ou no resultado.
+2. Confira a execução após entrar na mesma conta. O Winimize procura o estado atual dos alvos disponíveis. Um programa em execução pode ter outra origem.
+3. Em **Relatório**, compare CPU, RAM, processos, serviços, tempo de inicialização quando disponível e estado das proteções consultáveis. Existe uma janela de dez amostras para cada lado. O coletor automático prepara a interface sem mostrá-la. A carga da sessão, o custo do Winimize e a variação normal ainda influenciam as leituras. Uma comparação isolada não demonstra causalidade.
+4. Se o resultado ficar inconclusivo, **Medir novamente** permite uma leitura avulsa da mesma sessão por até 12 horas, quando não há nova alteração registrada ou medição pendente. A leitura avulsa não substitui o relatório. Ao aplicar uma segunda otimização com alterações, revise o aviso sobre substituição da comparação pendente.
+5. **Histórico** conserva até dez comparações. **Últimas alterações** registra até dez operações locais. **Exportar métricas** grava apenas leituras e datas, sem comandos, nomes de programas ou identificadores de conta. Os registros locais de diagnóstico e resultado podem conter nomes de programas.
 
 ### Drivers
 
@@ -57,7 +79,7 @@ O aplicativo usa uma lista de domínios HTTPS oficiais, rejeita redirecionamento
 
 Use **Mostrar ausentes** para alternar a visualização. O estado vale para o alcance consultado. **Fora da remoção (8)** confere os oito aplicativos que devem ser mantidos. A ausência de um item não comprova que ele foi removido pelo Winimize. **Revisar todas as contas** permite consultar outras contas e recursos opcionais mesmo sem selecionar nada. A janela administrativa valida de novo as escolhas e exige confirmação separada para remover.
 
-Antes de remover, faça backup dos dados, verifique sincronização e acessibilidade de cada usuário, salve o trabalho e encerre outras sessões. A confirmação exige digitar **REMOVER**. Pacotes compatíveis são removidos das contas existentes e do provisionamento para contas futuras. Recursos opcionais afetam o computador inteiro. Consulte os resultados por item. Não há garantia contra reinstalações por atualizações, pela Store ou por políticas corporativas.
+Antes de remover, faça backup dos dados, verifique sincronização e acessibilidade de cada usuário, salve o trabalho e encerre outras sessões. A confirmação exige digitar **REMOVER**. Pacotes compatíveis são removidos das contas existentes e do provisionamento para contas futuras. Recursos opcionais afetam o computador inteiro. Em **Detalhes**, veja a presença dos pacotes na conta consultada, em outras contas e no provisionamento quando disponíveis. A janela administrativa repete a consulta após a remoção. Confira os itens pendentes e a necessidade de reiniciar. Não há garantia contra reinstalações por atualizações, pela Store ou por políticas corporativas.
 
 - Para Office 365 completo em MSI ou Clique para Executar, use **Detalhes** na janela normal e o desinstalador do Windows. Selecione a suíte completa, incluindo Word, Excel, PowerPoint e os demais aplicativos instalados. A assinatura continua ativa. O pacote da Store e o aplicativo central podem ser itens distintos.
 - Edge, OneDrive, reconhecimento facial, Family e recursos de mídia exigem revisão manual. Respeite a disponibilidade de desinstalação do Edge e preserve WebView2. Confirme outra forma de entrada e o estado de sincronização antes de usar as ferramentas do Windows.

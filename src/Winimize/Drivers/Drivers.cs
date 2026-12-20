@@ -116,7 +116,7 @@ internal static partial class Vendors
         if (build < 10240) return new([]);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(42));
-        using var limit = new SemaphoreSlim(4);
+        using var limit = new SemaphoreSlim(3);
         List<Task<SourceReport>> tasks = [];
         async Task<SourceReport> Query(string name, Uri url, Func<Device, bool> applies, Func<CancellationToken, Task<List<Offer>>> read)
         {
@@ -171,6 +171,7 @@ internal static partial class Vendors
         foreach (var (page, devices) in TableSources(pc))
             Add(page.Host, page, d => devices.Contains(d), t => Tables(page, devices, pc.Model, build, t));
         var reports = await Task.WhenAll(tasks);
+        token.ThrowIfCancellationRequested();
         // The OEM catalogs also list devices supplied in other configurations.
         // Retain only entries that can match a local device.
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

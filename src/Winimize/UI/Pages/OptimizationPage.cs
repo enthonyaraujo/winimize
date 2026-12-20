@@ -187,7 +187,7 @@ internal sealed partial class MainForm
             if (partial && !history.Incomplete)
             {
                 history.Incomplete = true;
-                Local.Save("historico.json", history);
+                Backups.Save(history);
                 log.Add("A verificação final encontrou uma diferença. Confira o estado em Otimização.");
             }
             if (restore && !partial) { mode = 0; restart = false; }

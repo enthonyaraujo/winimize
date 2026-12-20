@@ -65,9 +65,9 @@ internal sealed partial class MainForm : Form
         Text = "Winimize";
         adminView = adminOnly;
         tab = adminOnly ? 3 : 0;
-        history = adminOnly ? new() : Local.Read<History>("historico.json") ?? new();
-        planner = new(new UserRegistry(), history, x => Local.Save("historico.json", x));
-        settings = adminOnly ? [] : [.. Profiles.Items, .. Profiles.BackgroundItems()];
+        history = adminOnly ? new() : Backups.Read();
+        planner = new(new UserRegistry(), history, Backups.Save);
+        settings = adminOnly ? [] : [.. Profiles.Items, .. Profiles.BackgroundItems(history)];
         mode = Math.Max(0, Array.IndexOf(modes, history.TypeName));
         if (history.Custom != null) custom.UnionWith(history.Custom);
         else if (mode == 1) custom.UnionWith(history.Selected ?? history.Changes.Keys.ToArray());

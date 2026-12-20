@@ -14,7 +14,7 @@ internal static class Program
         {
             bool report = args is ["--relatorio", _];
             bool apps = args is ["--aplicativos", _] && args[1].Length == Catalog.All.Length && args[1].All(c => c is '0' or '1') && Local.Admin;
-            using var gate = new Mutex(true, @"Local\OtimizadorWindows." + (report ? "medir" : apps ? "apps" : "painel"), out bool first);
+            using var gate = new Mutex(true, @"Global\Winimize." + System.Security.Principal.WindowsIdentity.GetCurrent().User!.Value + "." + (report ? "medir" : apps ? "apps" : "painel"), out bool first);
             if (!first) return;
             if (report)
             {

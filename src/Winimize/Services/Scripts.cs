@@ -20,20 +20,23 @@ internal static class Scripts
         foreach (string arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", body }) info.ArgumentList.Add(arg);
         return info;
     }
-    public static async Task<string> Run(string name, string input = "", int timeout = 90)
+    public static async Task<string> Run(string name, string input = "", int timeout = 90, CancellationToken token = default)
     {
         var info = Command("$ErrorActionPreference='Stop'; $ProgressPreference=$WarningPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);\n" + Body(name));
         info.RedirectStandardOutput = info.RedirectStandardError = true;
         info.StandardOutputEncoding = info.StandardErrorEncoding = Encoding.UTF8;
         info.Environment["WINOPT_SELECTION"] = input;
+        token.ThrowIfCancellationRequested();
         using var p = Process.Start(info) ?? throw new InvalidOperationException("Não foi possível abrir o Windows PowerShell.");
         var output = p.StandardOutput.ReadToEndAsync();
         var errors = p.StandardError.ReadToEndAsync();
-        using var cancel = new CancellationTokenSource(name == "RemoveApps" ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(timeout));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(name == "RemoveApps" ? CancellationToken.None : token);
+        if (name != "RemoveApps") cancel.CancelAfter(TimeSpan.FromSeconds(timeout));
         try { await p.WaitForExitAsync(cancel.Token); }
         catch (OperationCanceledException)
         {
-            if (name != "RemoveApps") p.Kill(true);
+            if (name != "RemoveApps" && !p.HasExited) p.Kill(true);
+            token.ThrowIfCancellationRequested();
             throw new TimeoutException("Tempo limite. Verifique o estado antes de repetir.");
         }
         var text = (await output).Trim();
@@ -41,6 +44,6 @@ internal static class Scripts
         if (p.ExitCode != 0 || error.Length > 0) throw new InvalidOperationException(string.IsNullOrEmpty(error) ? "Consulta indisponível." : error[..Math.Min(error.Length, 800)]);
         return text;
     }
-    public static async Task<T> Query<T>(string name, string input = "") =>
-        JsonSerializer.Deserialize<T>(await Run(name, input)) ?? throw new InvalidDataException("Nenhum dado retornado.");
+    public static async Task<T> Query<T>(string name, string input = "", CancellationToken token = default) =>
+        JsonSerializer.Deserialize<T>(await Run(name, input, token: token)) ?? throw new InvalidDataException("Nenhum dado retornado.");
 }

@@ -2,11 +2,28 @@
 
 O Winimize é um aplicativo portátil para Windows x64. Acompanhe o uso de CPU e memória, revise o que inicia com o Windows e veja o efeito de cada ajuste antes de aplicá-lo.
 
+[**Baixar Winimize.exe para Windows x64**](https://github.com/enthonyaraujo/winimize/releases/latest/download/Winimize.exe) · [Notas da versão 1.3.1 e SHA-256](https://github.com/enthonyaraujo/winimize/releases/tag/1.3.1)
+
 ![Painel do Winimize com dados de exemplo](docs/screenshots/painel.png)
+
+## Novidades da versão 1.3.1
+
+O painel agora solicita permissão de administrador ao abrir. Se você cancelar, o painel será fechado. A coleta automática do relatório após o logon continua sem pedir essa permissão.
+
+No modo **Máximo**, a prévia identifica serviços protegidos pelo Windows. Para o serviço de Otimização de Entrega (**DoSvc**), a ação depende do estado encontrado.
+
+| Estado do DoSvc protegido | O que o Winimize faz |
+| --- | --- |
+| Parado | Tenta desativar a inicialização se o Windows permitir. |
+| Em execução | Oferece desativar o compartilhamento de arquivos entre computadores (P2P). O serviço continua disponível para downloads via HTTP. |
+
+**Como conferir o resultado** — Após reiniciar, abra **Relatório** e confira separadamente o tipo de inicialização, o estado do serviço e a política de compartilhamento. Se o P2P foi desativado, é normal que o DoSvc continue em execução. A restauração recupera os valores anteriores registrados pelo Winimize.
+
+Uma mesma recusa de acesso agora aparece uma única vez no resultado.
 
 ## Como usar
 
-1. Abra **Winimize.exe** e autorize a execução como administrador quando o Windows solicitar. O painel exige essa permissão desde a versão 1.3.1. O executável portátil requer Windows PowerShell e ainda não tem assinatura digital.
+1. Abra **Winimize.exe** e autorize a execução como administrador quando o Windows solicitar. O executável portátil requer Windows PowerShell e ainda não tem assinatura digital.
 2. Em **Otimização**, escolha **Conservador**, **Personalizado** ou **Máximo**. Confira as ações e os efeitos, depois clique em **Aplicar otimização**.
 3. Se uma comparação tiver sido agendada, reinicie o computador quando for conveniente e entre na mesma conta. Consulte o resultado em **Relatório**.
 

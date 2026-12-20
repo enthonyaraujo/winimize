@@ -33,7 +33,8 @@ internal sealed partial class MainForm
         var resume = Txt("", 660, 541, 262, 30, 9.5f, Soft);
         resume.TextAlign = ContentAlignment.MiddleRight;
         Txt("Nenhum aplicativo será removido. Defender, atualizações, serviços e programas de inicialização serão mantidos.", 26, 570, 896, 28, 9.5f, Soft);
-        status.Width = S(375);
+        status.Width = S(226);
+        Btn("Desfazer itens", 260, 617, 139, RestoreItems).Enabled = settings.Any(s => history.Changes.ContainsKey(s.Id));
         Preview preview = null!;
         Btn("Ver detalhes", 409, 617, 150, () => Review(modes[mode] + " · todas as ações", Explain(preview)), symbol: Symbols.Info);
         Btn("Restaurar", 569, 617, 132, () => ApplySettings(true, preview), symbol: Symbols.Undo);
@@ -154,8 +155,8 @@ internal sealed partial class MainForm
             Render();
             return;
         }
-        if (restore)
         var pendingAtReview = Reports.Waiting?.Id;
+        if (restore)
         {
             if (plan.Changes.Count == 0 && history.TypeName == null)
             {
@@ -169,12 +170,12 @@ internal sealed partial class MainForm
             Review("Nenhum ajuste disponível", Explain(plan));
             return;
         }
-        bool measure = !restore && plan.HasWrites;
         if (!restore && plan.HasWrites && !Review("Confirmar otimização", Explain(plan) +
             "\r\n\r\nMedição inicial de 10 a 20 s. Reinicie quando quiser para comparar." +
             (Reports.Waiting == null ? "" : " A comparação pendente será substituída."), "Aplicar")) return;
         if (restore && plan.HasWrites && Reports.Waiting != null &&
             !Review("Medição pendente", "Restaurar cancelará a comparação atual.", "Continuar")) return;
+        bool measure = !restore && plan.HasWrites;
         _ = Run(measure ? "Medindo por 10 a 20 s…" : "Gravando escolhas…", async () =>
         {
             Reading? before = null;
@@ -190,11 +191,11 @@ internal sealed partial class MainForm
                 return;
             }
             var log = planner.Apply(plan, choice);
-            var check = CurrentPlan(restore);
             foreach (var group in plan.Changes.Where(c => c.Item.Id.StartsWith("bg.")).GroupBy(c => c.Item.Title))
                 if (group.Any(c => log.Any(x => x.StartsWith("Falha · " + c.Item.Title))) &&
                     group.Any(c => log.Any(x => x.StartsWith("OK · ") && x.EndsWith(c.Item.Title))))
                     log.Add(group.Key + " · ajuste parcial. Use Desfazer itens para revisar o grupo.");
+            var check = CurrentPlan(restore);
             bool partial = history.Incomplete || check.Partial || check.HasWrites;
             if (partial && !history.Incomplete)
             {
@@ -223,9 +224,74 @@ internal sealed partial class MainForm
                 catch (Exception e) { warning = "Comparação automática indisponível. " + e.Message; }
             }
             if (warning != "") result += "\r\n" + warning;
-            Local.Save("resultado.json", result);
+            RecordResult(result);
             Review(title, result);
         });
     }
+    void RecordResult(string result)
+    {
+        try
+        {
+            Local.Save("resultado.json", result);
+            var previous = Local.Read<string[]>("operacoes.json") ?? [];
+            Local.Save("operacoes.json", previous.Prepend($"{DateTime.Now:g}\r\n{result}").Take(10).ToArray());
+        }
+        catch { Warn("Confira o resultado na tela. Não foi possível salvar o histórico informativo."); }
+    }
+    void RestoreItems()
+    {
+        var entries = settings.Where(x => history.Changes.ContainsKey(x.Id)).ToArray();
+        if (entries.Length == 0) return;
+        using var dialog = BuildDialog("Desfazer itens", string.Join("\r\n", Enumerable.Repeat(" ", 20)), "Revisar");
+        var body = dialog.Controls.OfType<TextBox>().Single();
+        var list = new CheckedListBox
+        {
+            Bounds = body.Bounds, BackColor = Surface, ForeColor = Ink, CheckOnClick = true, Font = Type(),
+            IntegralHeight = false, BorderStyle = BorderStyle.None, DisplayMember = "Title", AccessibleName = "Ajustes para restaurar"
+        };
+        body.Visible = false;
+        dialog.Controls.Add(list);
+        foreach (var group in entries.GroupBy(x => x.Title))
+        {
+            var ids = group.Select(x => x.Id).ToArray();
+            list.Items.Add(new UndoOption(Resource(group.First()) +
+                (ids.Any(id => history.Changes[id].Pending) ? " · pendente" : ""), ids));
+        }
+        foreach (var group in entries.GroupBy(Category))
+            list.Items.Add(new UndoOption("Categoria inteira · " + group.Key, group.Select(x => x.Id).ToArray()));
+        foreach (var batch in entries.GroupBy(x => history.Changes[x.Id].Operation).Where(x => x.Key != Guid.Empty && x.Count() > 1))
+            list.Items.Add(new UndoOption("Operação " + batch.Key.ToString("N")[..8] + " · " + string.Join(", ", batch.Select(Resource).Distinct()), batch.Select(x => x.Id).ToArray()));
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        var idsToRestore = list.CheckedItems.Cast<UndoOption>().SelectMany(x => x.Ids).ToHashSet();
+        if (idsToRestore.Count == 0) return;
+        var targets = entries.Where(x => idsToRestore.Contains(x.Id)).ToArray();
+        var plan = planner.Plan(targets, new HashSet<string>(), true);
+        if (plan.Changes.Count == 0) { Review("Sem alterações", plan.Describe()); return; }
+        static string Display(Value? v) => v?.Data ?? "ausente";
+        string details = string.Join("\r\n", plan.Changes.Select(c => $"{Resource(c.Item)} · {c.Item.Name} · {Display(c.From)} → {Display(c.To)}"));
+        if (!Review("Confirmar restauração", details + "\r\n" + string.Join("\r\n", plan.Notes) +
+            (Reports.Waiting != null ? "\r\nAlterações cancelam a medição pendente." : ""), "Restaurar")) return;
+        var log = planner.Apply(plan);
+        if (log.Any(x => x.StartsWith("OK")))
+        {
+            history.Incomplete = true;
+            foreach (var id in idsToRestore.Where(id => !history.Changes.ContainsKey(id)))
+            {
+                custom.Remove(id);
+                if (id == "restart") restart = false;
+            }
+            history.Custom = custom.ToArray();
+            history.Selected = history.Selected?.Where(id => !idsToRestore.Contains(id) || history.Changes.ContainsKey(id)).ToArray();
+            Backups.Save(history);
+            Reports.Cancel();
+        }
+        string result = string.Join("\r\n", log.Concat(plan.Notes));
+        RecordResult(result);
+        Review("Restauração por item", result);
+        Render();
+        static string Category(Setting s) => s.Id.StartsWith("bg.") ? "Segundo plano" : s.Id.StartsWith("edge") ? "Edge" :
+            s.Id == "restart" ? "Sessão" : "Aparência";
+    }
+    sealed record UndoOption(string Title, string[] Ids);
     static bool SamePlan(Preview a, Preview b) => a.Changes.SequenceEqual(b.Changes) && a.Decisions.Values.SequenceEqual(b.Decisions.Values);
 }

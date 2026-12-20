@@ -98,6 +98,7 @@ internal static class Test
         if (args.Contains("--ui")) Screens();
         SynchronizationContext.SetSynchronizationContext(null);
         if (args.Contains("--local")) LocalQueries().GetAwaiter().GetResult();
+        if (args.Contains("--survey")) Survey().GetAwaiter().GetResult();
         if (args.Contains("--lenovo"))
         {
             try { Console.WriteLine("Versões comparáveis em catálogo público: " + Vendors.ScanAll(new("LENOVO", "20KH", [d with { Code = 0 }])).GetAwaiter().GetResult().Reports.Sum(x => x.Offers.Count)); }
@@ -165,12 +166,24 @@ internal static class Test
         Check(partial.State(audio) == "Atualização disponível" && partial.State(nv) == "Consulta incompleta" && partial.State(audio with { Code = 28 }) == "Driver ausente", "falha isolada da fonte mantém os demais resultados");
     }
     static async Task LocalQueries()
+    static async Task Survey()
+    {
+        var quick = await ProcessSurvey.Measure(false, CancellationToken.None);
+        Check(quick.Contains("MiB"), "prévia local por processo");
+        using var stop = new CancellationTokenSource(50);
+        try { await ProcessSurvey.Measure(true, stop.Token); Check(false,"cancelamento de análise"); }
+        catch (OperationCanceledException) { Check(true,"cancelamento de análise"); }
+        var extended = await ProcessSurvey.Measure(true, CancellationToken.None);
+        Check(extended.Contains("P95") && extended.Contains("intervalos"),"análise local de 30 intervalos");
+        Check(Logon.Read().Resident.Count > 0, "memória dos processos da sessão local");
+        Check((await Meter.Sample()).RamWindow?.Count == 10, "coletor comum com dez amostras");
+    }
     {
         foreach (string query in new[] { "Hardware", "Startup", "Drivers", "Inventory", "ServicesCount", "Health", "Audit" })
             try
             {
                 var output = await Scripts.Run(query);
-                Type? type = query switch { "Hardware" => typeof(Hardware), "Startup" => typeof(Launch[]), "Drivers" => typeof(Computer), "Inventory" => typeof(Inventory), _ => null };
+                Type? type = query switch { "Hardware" => typeof(Hardware), "Startup" => typeof(Launch[]), "Drivers" => typeof(Computer), "Inventory" => typeof(Inventory), "ServicesCount" => typeof(SystemState), _ => null };
                 if (type != null) System.Text.Json.JsonSerializer.Deserialize(output, type);
                 Check(output.Length > 0, query);
             }

@@ -1,5 +1,19 @@
 # Histórico do Winimize
 
+## 1.3.0
+
+### Novidades
+
+- O tipo **Máximo** inclui 47 políticas, 19 ajustes de jogos e 21 serviços. A prévia mostra as mudanças da conta e do computador, com confirmação administrativa para o PC. Quem já usava o Máximo precisa revisar e aplicar a nova seleção para incorporar os ajustes.
+- **Scripts originais e políticas** permite revisar ajustes individuais, marcar todos os disponíveis e restaurar valores por escopo. **Energia e limpeza** reúne as ações de manutenção.
+- Ao trocar de tipo, o Winimize tenta restaurar apenas as mudanças adicionais registradas pelo Máximo para a conta. O relatório verifica os valores após reiniciar.
+- A tela **Inicialização** mostra o estado dos programas e permite ativar ou desativar entradas compatíveis. O diagnóstico de consumo ganhou uma tabela ordenável e a tela de aplicativos reutiliza o inventário ao reabrir.
+
+### Antes de aplicar
+
+- **Máximo** pode restringir atualizações, reduzir o isolamento de serviços e afetar controles parentais. Ele preserva o Defender e suas exclusões.
+- **Executar scripts** é uma ação separada. A execução integral pode alterar exclusões do Defender, interromper serviços e apagar arquivos. Ela ignora a seleção da tabela e não cria o histórico de restauração do Winimize.
+
 ## 1.2.0
 
 - A inicialização mostra impacto no logon e RAM quando há dados confiáveis. Para desativar uma entrada, o Winimize verifica a origem, a assinatura e a editora.

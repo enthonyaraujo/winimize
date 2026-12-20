@@ -7,6 +7,30 @@
 3. Feche os demais programas e clique uma vez em **Aplicar otimização**. Se houver mudanças, a medição procura dez amostras estáveis por até vinte segundos, seguida da consulta local de serviços e proteções. Os ajustes ficam salvos para a conta atual ao fechar o executável e após reiniciar. Alguns só entram em vigor no próximo logon. Se tudo já estiver configurado, o aplicativo salva apenas a escolha e preserva qualquer medição pendente. Reinicie quando for conveniente e entre na mesma conta para concluir uma comparação agendada.
 4. Em **Relatório**, verifique o resultado ou cancele uma coleta pendente. O agendador tenta iniciar uma cópia temporária sem elevação, com gatilho de logon válido por sete dias. Ao concluir, o aplicativo tenta remover a tarefa e a cópia. Se a tarefa expirar, houver bloqueios ou a coleta falhar, verifique a pendência nessa seção. Uma restrição do Agendador pode impedir a comparação automática.
 
+### Scripts originais e políticas
+
+Entre em **Otimização → Scripts originais e políticas**. O catálogo confere os 66 destinos de Registro do BAT, identifica os 44 compartilhados com o PowerShell e lê a lista de 21 serviços. Os botões GPEDIT, Jogos e Serviços levam à primeira linha de cada grupo sem marcar itens.
+
+1. Confira o alcance, valor atual e efeito. **Ausente** indica falta do valor ou serviço consultado. **Já configurado** indica que o valor coincide com o alvo. **Aplicado** indica uma alteração registrada pelo Winimize. Use **Detalhes** para conferir o endereço, o valor original do script e eventuais restrições.
+2. Marque as opções da conta ou use **Marcar todos** para selecionar os itens disponíveis nos três grupos do escopo aberto. Para mudar o PC, abra **PC como admin** e escolha os itens nessa janela. Domínio ou gestão MDM detectada, falhas nessa consulta e políticas divergentes restringem a edição. Confira em especial os itens em âmbar, que podem afetar a segurança, as atualizações e a estabilidade.
+3. Clique em **Revisar seleção** e confira os valores antes de confirmar. Para desfazer uma escolha manual, abra **Restaurar itens** no mesmo escopo. Só os itens marcados mudam. O histórico é separado em `HKCU\SOFTWARE\Winimize\Legacy` e `HKLM\SOFTWARE\Winimize\Legacy`. Scripts executados anteriormente por fora não deixaram essa cópia. Não há como reconstruir com certeza o estado anterior dessas execuções.
+
+| Módulo | Como funciona |
+| --- | --- |
+| GPEDIT | Grava e confere valores no Registro como os originais. A edição do Windows pode ignorar uma chave. A gravação não edita arquivos Registry.pol nem comprova o efeito em gpedit.msc. Atualizar diretivas é uma operação separada que também pode reaplicar outras políticas. |
+| Jogos | Os 19 ajustes incluem HAGS, acessibilidade, rede, prioridades e agrupamento de serviços. Os parâmetros dependem da versão do Windows e do hardware. Não há garantia de ganho de desempenho. |
+| Serviços | A tabela permite revisar os 21 serviços e alterar o tipo de início. Não encerra serviços ativos. Dependentes, início especial, ausência ou falta de acesso podem impedir a mudança. A restauração recupera o tipo de início salvo. |
+| Energia e limpeza | Revise temporários no utilitário do Windows. No modo administrativo, há controles separados para plano de energia, hibernação, DNS e atualização de diretivas. Plano e hibernação têm restauração própria. A limpeza, o descarte do cache DNS e o reprocessamento de diretivas não têm desfazer. |
+
+#### Execução integral dos arquivos
+
+**Executar scripts** abre o conteúdo dos quatro arquivos. Escolha o BAT, o PowerShell ou seu lançador e revise a execução na janela administrativa. O README é somente leitura. A abertura da janela ou a elevação não aplica ajustes.
+
+- **Otimizador_Gamer.bat** abre o menu original, com otimização completa, jogos, GPEDIT, limpeza e restauração. Jogos e otimização completa podem adicionar uma exclusão da Steam no Defender, alterar TCP em todas as interfaces, interromper serviços e reduzir o isolamento. A limpeza pode apagar arquivos permanentemente. A restauração do BAT pode excluir chaves inteiras e alterar a exclusão do Defender.
+- **otimizar_gpedit.ps1** e **executar_otimizar_gpedit.bat** usam o lançador original. Após a confirmação, as 44 diretivas são processadas de uma vez e o script pede a atualização das políticas. Isso pode restringir atualizações e relatórios de falhas.
+
+**A execução integral ignora a seleção da tabela e não cria cópia para Restaurar itens.** Faça backup antes de prosseguir. A conta elevada recebe as mudanças de usuário. Após o encerramento, confira o estado na tabela. Um código de saída zero não garante que cada comando funcionou.
+
 ### Indicadores do painel
 
 A cada três segundos, o painel atualiza CPU, GPU, RAM, processos, tempo ligado e tráfego de rede. O monitoramento pausa ao minimizar ou mudar de seção. A GPU indica o mecanismo mais ocupado entre as placas. A rede soma envio e recebimento dos adaptadores ativos. Um traço indica que a leitura ainda não está disponível.
@@ -15,11 +39,17 @@ Depois de exibir a janela, o aplicativo consulta o hardware, a capacidade e o es
 
 ### Tipos de otimização e restauração
 
-| Tipo | Efeito nesta conta |
+| Tipo | Efeito |
 | --- | --- |
 | Conservador | Solicita ao Edge que dispense o pré-carregamento. A abertura inicial pode demorar mais. |
 | Personalizado | Permite selecionar os ajustes individualmente, incluindo efeitos visuais e permissões de segundo plano conhecidas. |
-| Máximo | Acrescenta restrições ao Edge após fechar, oculta o atalho de Widgets no Windows 11, reduz animações e transparência e limita os aplicativos opcionais reconhecidos. Pode interromper notificações e sincronização. |
+| Máximo | Mantém os ajustes de Edge, Widgets, aparência e segundo plano e inclui as 47 políticas, 19 configurações de jogos e 21 serviços do catálogo. Widgets já faz parte dos ajustes da conta e aparece uma única vez. |
+
+**Antes de aplicar o Máximo**, confira **Ver detalhes**. O tipo pode atrasar correções do Windows e da Store, reduzir o isolamento de serviços, interromper recursos de acessibilidade e afetar o controle parental. A lista distingue mudanças na conta e no PC, valores existentes e restrições. O Winimize altera o tipo de início dos serviços sem encerrar os processos em execução.
+
+Quando há mudanças no PC, a janela administrativa confere a prévia e pede confirmação antes das gravações na conta. Cancelar essa etapa cancela a aplicação. Uma falha depois da confirmação pode resultar em aplicação parcial. Ao restaurar ou aplicar outro tipo, o aplicativo tenta desfazer apenas os ajustes adicionais que o Máximo gravou para esta conta. Alterações manuais anteriores e mudanças externas são preservadas.
+
+Selecionar Máximo não executa o BAT ou o PowerShell integralmente. Exclusões do Defender, limpeza de arquivos, comandos de rede em todos os adaptadores e operações avulsas de energia continuam fora dos tipos automáticos. Se o Máximo já estava salvo em versão anterior, confira a prévia e aplique novamente para incluir os novos itens.
 
 Novas instalações guardam a escolha e os valores originais em `%LOCALAPPDATA%\Winimize`. Contas que já usavam o aplicativo continuam usando `%LOCALAPPDATA%\OtimizadorWindows`. Preserve essa pasta para poder restaurar os ajustes. A opção de impedir a reabertura da sessão anterior é independente. O aplicativo não precisa continuar aberto e não reaplica as mudanças ao iniciar. Atualizações, políticas ou alterações manuais podem mudar os valores. Quando a escolha salva e o estado atual coincidem, a tela indica **Já aplicado**. Uma restrição ou uma falha aparece separadamente.
 
@@ -35,7 +65,7 @@ Em **Personalizado**, Copilot, Microsoft 365 Copilot, Teams e Clipchamp podem ap
 
 ### Inicialização e diagnóstico
 
-As entradas de Run, atalhos e tarefas de logon visíveis podem repetir executável e argumentos. A comparação é uma pista para revisar a origem. Só entradas opcionais reconhecidas da conta atual permitem desativação individual. Confira o resultado no próximo logon. Entradas de terceiros desconhecidas, serviços e tarefas são apenas inventariados. Nenhum dos 21 serviços antigos foi validado para desativação automática.
+As entradas de Run, atalhos e tarefas de logon visíveis podem repetir executável e argumentos. A comparação é uma pista para revisar a origem. Só entradas opcionais reconhecidas da conta atual permitem desativação individual. Confira o resultado no próximo logon. Em Inicialização, entradas de terceiros desconhecidas, serviços e tarefas são apenas inventariados.
 
 Ao abrir **Inicialização**, a lista é consultada automaticamente. Em **Inicialização** aparece o estado para o próximo logon. Use **Ativar** ou **Desativar** na linha, ou selecione o programa e pressione Enter. Confira a prévia e confirme. A ação inversa restaura o estado original salvo pelo Winimize. Para desativar várias entradas elegíveis, marque as caixas. Use **Atualizar lista** após mudar uma opção fora do aplicativo.
 
@@ -43,7 +73,7 @@ A consulta inclui também entradas temporárias e tarefas declaradas em pacotes.
 
 O impacto do logon usa o registro local StartupInfo quando acessível e com associação única. **Detalhes** mostra a data e o custo observado. Um traço indica dado ausente ou ambíguo. A coluna de RAM mostra o maior processo ativo com o mesmo caminho, em MiB. O programa pode ter sido aberto manualmente. Desativar a entrada não encerra aplicativos. Revise o efeito no próximo logon. Em **Detalhes**, veja o caminho e a editora e confira a ação disponível.
 
-**Diagnóstico** mede processos sem encerrá-los, orienta sobre abas inativas e modo de eficiência, consulta o WSL 2 e o Defender e aponta o guia do analisador da Microsoft. As orientações exigem ação manual nos programas correspondentes. A interface preserva Defender, exclusões, firewall, atualizações e isolamento dos serviços.
+**Diagnóstico** mede processos sem encerrá-los, orienta sobre abas inativas e modo de eficiência, consulta o WSL 2 e o Defender e aponta o guia do analisador da Microsoft. As orientações exigem ação manual nos programas correspondentes. O diagnóstico não altera as proteções do sistema.
 
 Use **Analisar por 30 s** para coletar trinta intervalos, com tempo adicional para enumerar os processos. Na tabela, clique nos cabeçalhos para ordenar ou inverter a ordem. As barras comparam o consumo relativo de CPU e RAM. **Recomendações** abre as orientações da leitura e **Última análise** recupera o resultado durante a sessão. Confira CPU média, percentil 95 quando há pelo menos 24 intervalos válidos, memória residente, memória privada comprometida e taxa de entrada e saída. Essa taxa inclui operações que não acessam o disco. Processos inacessíveis ou encerrados podem ficar de fora. A prévia de 2,2 segundos continua disponível em **Medir processos**.
 

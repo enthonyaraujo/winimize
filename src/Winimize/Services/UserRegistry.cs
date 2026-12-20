@@ -2,8 +2,19 @@ using Microsoft.Win32;
 
 namespace Winimize;
 
-internal sealed class UserRegistry : IValues
+internal sealed class UserRegistry(Preview? projected = null) : IValues
 {
+    const string AppPrivacy = @"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy";
+    const string Dsh = @"SOFTWARE\Policies\Microsoft\Dsh";
+    // Preview only. Actual writes always use a fresh, unprojected view of the PC.
+    object? Policy(string path,string name)
+    {
+        var change = projected?.Changes.FirstOrDefault(c=>c.Item.Name == name &&
+            string.Equals(c.Item.Path,path,StringComparison.OrdinalIgnoreCase));
+        if (change != null) return change.To == null ? null : int.Parse(change.To.Data);
+        using var key = Registry.LocalMachine.OpenSubKey(path);
+        return key?.GetValue(name);
+    }
     public Value? Get(Setting item)
     {
         using var key = Registry.CurrentUser.OpenSubKey(item.Path);
@@ -41,13 +52,16 @@ internal sealed class UserRegistry : IValues
     {
         if (item.Id.StartsWith("edge"))
         {
-            using var policy = Registry.LocalMachine.OpenSubKey(item.Path);
-            return policy?.GetValue(item.Name) is int value && value == 0;
+            return Policy(item.Path,item.Name) is 0;
         }
         if (item.Id == "widgets")
         {
-            using var policy = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Dsh");
-            return policy?.GetValue("AllowNewsAndInterests") is 0 || policy?.GetValue("DisableWidgetsBoard") is 1;
+            return Policy(Dsh,"AllowNewsAndInterests") is 0 || Policy(Dsh,"DisableWidgetsBoard") is 1;
+        }
+        if (item.Id.StartsWith("bg.") && Policy(AppPrivacy,"LetAppsRunInBackground") is 2)
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(AppPrivacy);
+            return key?.GetValueNames().Any(n=>n.StartsWith("LetAppsRunInBackground_",StringComparison.OrdinalIgnoreCase)) != true;
         }
         return false;
     }
@@ -55,8 +69,7 @@ internal sealed class UserRegistry : IValues
     {
         if (item.Id.StartsWith("edge"))
         {
-            using var machine = Registry.LocalMachine.OpenSubKey(item.Path);
-            if (machine?.GetValue(item.Name) != null) return "A política do computador exige outro valor";
+            if (Policy(item.Path,item.Name) != null) return "A política do computador exige outro valor";
             if (!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"Microsoft\Edge\Application\msedge.exe")))
                 return "Edge não detectado";
         }
@@ -65,8 +78,9 @@ internal sealed class UserRegistry : IValues
         if (item.Id.StartsWith("bg."))
         {
             if (!Profiles.Available(item)) return "Pacote ausente ou permissão indisponível";
-            using var policy = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy");
-            if (policy?.GetValueNames().Any(s => s.StartsWith("LetAppsRunInBackground", StringComparison.OrdinalIgnoreCase)) == true)
+            using var policy = Registry.LocalMachine.OpenSubKey(AppPrivacy);
+            if (Policy(AppPrivacy,"LetAppsRunInBackground") != null ||
+                policy?.GetValueNames().Any(s => s.StartsWith("LetAppsRunInBackground_", StringComparison.OrdinalIgnoreCase)) == true)
                 return "Preferência controlada por política da máquina";
         }
         return null;

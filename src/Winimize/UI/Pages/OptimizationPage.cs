@@ -32,7 +32,7 @@ internal sealed partial class MainForm
         }
         var resume = Txt("", 660, 541, 262, 30, 9.5f, Soft);
         resume.TextAlign = ContentAlignment.MiddleRight;
-        Txt("Nenhum aplicativo será removido. Defender, atualizações, serviços e programas de inicialização serão mantidos.", 26, 570, 896, 28, 9.5f, Soft);
+        var notice = Txt("", 26, 570, 896, 28, 9.5f, Soft);
         status.Width = S(226);
         Btn("Desfazer itens", 260, 617, 139, RestoreItems).Enabled = settings.Any(s => history.Changes.ContainsKey(s.Id));
         Preview preview = null!;
@@ -43,6 +43,11 @@ internal sealed partial class MainForm
         void RefreshChoice()
         {
             preview = CurrentPlan();
+            var extra = Maximum.Ordered(preview).ToArray();
+            notice.Text = mode==2 ? "Máximo inclui 87 ajustes dos scripts. Pode restringir atualizações e serviços. Revise antes de aplicar." :
+                extra.Length>0 ? "A troca desfaz as alterações do Máximo nesta conta e no PC. Confira as restrições e os detalhes." :
+                "Nenhum aplicativo será removido. Defender, atualizações, serviços e programas de inicialização serão mantidos.";
+            notice.ForeColor = extra.Length>0 ? Alert : Soft;
             for (int i = 0; i < groups.Length; i++)
             {
                 var decision = Grouped(groups[i], preview);
@@ -53,11 +58,33 @@ internal sealed partial class MainForm
                 row.SubItems[2].ForeColor = Soft;
                 row.ToolTipText = decision.Item.Title + "\r\n" + decision.Item.Impact + (decision.Reason == "" ? "" : "\r\n" + decision.Reason);
             }
+            list.BeginUpdate();
+            list.ReadOnlyRows.Clear();
+            while (list.Items.Count>groups.Length) list.Items.RemoveAt(list.Items.Count-1);
+            foreach (var d in extra)
+            {
+                var item = LegacyCatalog.Find(d.Item)!;
+                string scope = item.Machine ? "PC" : "Conta";
+                string effect = d.Kind==ActionKind.Skipped ? d.Reason : d.Kind==ActionKind.Restore ?
+                    "Recupera o valor anterior ao Máximo." : d.Item.Impact;
+                var row = new ListViewItem([scope+" · "+d.Item.Title,
+                    d.Kind==ActionKind.Apply ? (item.Machine ? "Aplicar · admin" : "Aplicar") : ActionName(d),effect])
+                {
+                    Tag = item, UseItemStyleForSubItems = false,
+                    ToolTipText = $"{item.Module} · {scope} · {d.Item.Name}\r\n{effect}"
+                };
+                row.SubItems[1].ForeColor = item.Advanced && d.Kind==ActionKind.Apply ? Alert : Tone(d);
+                row.SubItems[2].ForeColor = Soft;
+                if (mode==1) list.ReadOnlyRows.Add(row);
+                list.Items.Add(row);
+            }
+            list.EndUpdate();
             var session = preview.Decisions["restart"];
             resume.Text = ActionName(session);
             resume.ForeColor = Tone(session);
             int changes = groups.Count(g => g.Any(s => preview.Changes.Any(c => c.Item.Id == s.Id && c.From != c.To)))
-                + (preview.Changes.Any(c => c.Item.Id == "restart" && c.From != c.To) ? 1 : 0);
+                + (preview.Changes.Any(c => c.Item.Id == "restart" && c.From != c.To) ? 1 : 0)
+                + preview.Changes.Count(c=>!Maximum.Standard(c.Item) && c.From!=c.To);
             bool matches = history.Matches(CurrentChoice());
             bool ready = matches && !preview.HasWrites && !preview.Partial && !history.Incomplete && preview.Changes.Count == 0;
             saved.Text = history.TypeName == null ? "Nenhum tipo salvo" : ready ? "Aplicado · " + history.TypeName :
@@ -66,11 +93,12 @@ internal sealed partial class MainForm
             apply.Enabled = !ready;
             apply.Text = ready ? "Já aplicado" : preview.Partial && !preview.HasWrites ? "Ver restrições" : "Aplicar otimização";
             status.ForeColor = preview.Partial ? Alert : Green;
-            status.Text = preview.Partial ? "Confira as restrições." : ready ? "Valores conferidos." : changes == 0 ?
+            status.Text = preview.Partial ? $"{changes} mudanças · há restrições" : ready ? "Valores conferidos." : changes == 0 ?
                 "Sem alterações necessárias." : $"{changes} " + (changes == 1 ? "mudança" : "mudanças") + " · 10 a 20 s";
         }
         list.ItemCheck += (_, e) =>
         {
+            if (e.Index>=groups.Length) { e.NewValue=e.CurrentValue; return; }
             foreach (var setting in groups[e.Index])
                 if (e.NewValue == CheckState.Checked) custom.Add(setting.Id); else custom.Remove(setting.Id);
             RefreshChoice();
@@ -78,8 +106,19 @@ internal sealed partial class MainForm
         RefreshChoice();
     }
     Choice CurrentChoice(bool restore = false) => new(restore ? "Restaurar" : modes[mode],
-        restore ? [] : settings.Where(Wanted).Select(s => s.Id).ToArray(), restore);
-    Preview CurrentPlan(bool restore = false) => planner.Plan(settings, CurrentChoice(restore).Selected.ToHashSet(), restore);
+        restore ? [] : settings.Where(Wanted).Select(s => s.Id)
+            .Concat(mode==2 ? Maximum.Extras.Select(x=>x.Setting.Id) : []).ToArray(), restore);
+    Preview CurrentPlan(bool restore = false)
+    {
+        bool enable = mode==2 && !restore;
+        var pc = Maximum.Scope(true,enable,history.MaximumId,out _);
+        var account = Maximum.Scope(false,enable,history.MaximumId,out _);
+        var projected = new Planner(new UserRegistry(pc),history,Backups.Save);
+        var result = projected.Plan(settings,CurrentChoice(restore).Selected.ToHashSet(),restore);
+        result.Include(account);
+        result.Include(pc);
+        return result;
+    }
     static string Resource(Setting item) => item.Id switch
     {
         "edgeStart" => "Inicialização acelerada do Edge",
@@ -141,9 +180,13 @@ internal sealed partial class MainForm
                 .Select(c => $"    {c.Item.Name} · {c.From?.Data ?? "ausente"} → {c.To?.Data ?? "ausente"}");
             return string.Join("\r\n", new[] { ActionName(d) + " · " + Resource(d.Item), "    " + Effect(d) }.Concat(details));
         });
-        return string.Join("\r\n\r\n", lines) +
-            "\r\n\r\nAplicativos instalados, inicialização individual, Defender, firewall, atualizações, serviços e tarefas permanecem como estão." +
-            "\r\n\r\nOs ajustes ficam salvos nesta conta após fechar o programa ou reiniciar. O Windows, o administrador ou você podem alterá-los depois. Não há reaplicação automática.";
+        var extra = Maximum.Details(plan);
+        string intro = extra.Length==0 ? "" :
+            (mode==2 && plan.Decisions.Values.Any(d=>!Maximum.Standard(d.Item) && d.Kind!=ActionKind.Restore) ? MaximumRisk : MaximumUndo)
+            + "\r\nOs itens do PC exigem confirmação administrativa. A execução integral dos scripts, a limpeza e as exclusões do Defender ficam de fora.\r\n\r\n";
+        return intro + (extra.Length==0 ? "" : extra+"\r\n\r\n") + string.Join("\r\n\r\n", lines) +
+            "\r\n\r\nAplicativos instalados, inicialização individual, Defender, firewall e tarefas permanecem como estão." +
+            "\r\n\r\nOs ajustes persistem após reiniciar. O Windows, o administrador ou você podem alterá-los depois. Não há reaplicação automática.";
     }
     void ApplySettings(bool restore, Preview shown)
     {
@@ -190,25 +233,24 @@ internal sealed partial class MainForm
                 Warn("Uma configuração mudou durante a medição. Nada foi aplicado. Confira a lista atualizada.");
                 return;
             }
-            var log = planner.Apply(plan, choice);
+            var log = await ApplyReviewed(plan,restore);
+            if (log==null) return;
             foreach (var group in plan.Changes.Where(c => c.Item.Id.StartsWith("bg.")).GroupBy(c => c.Item.Title))
                 if (group.Any(c => log.Any(x => x.StartsWith("Falha · " + c.Item.Title))) &&
                     group.Any(c => log.Any(x => x.StartsWith("OK · ") && x.EndsWith(c.Item.Title))))
                     log.Add(group.Key + " · ajuste parcial. Use Desfazer itens para revisar o grupo.");
             var check = CurrentPlan(restore);
-            bool partial = history.Incomplete || check.Partial || check.HasWrites;
-            if (partial && !history.Incomplete)
-            {
-                history.Incomplete = true;
-                Backups.Save(history);
+            bool partial = plan.Partial || check.Partial || check.HasWrites || log.Any(x=>x.StartsWith("Falha"));
+            history.Remember(choice,partial);
+            Backups.Save(history);
+            if (check.HasWrites)
                 log.Add("A verificação final encontrou uma diferença. Confira o estado em Otimização.");
-            }
             if (restore && !partial) { mode = 0; restart = false; }
             bool changed = log.Any(x => x.StartsWith("OK"));
             var title = partial ? "Aplicação parcial" : restore ? "Ajustes restaurados" : changed ? "Otimização aplicada" : "Escolha salva";
             string result = title + " · " + choice.Kind + "\r\n" +
                 (partial ? "Confira os itens com restrições ou falhas." : restore ? "Histórico de alterações revertido." : changed ?
-                "Os ajustes ficaram gravados nesta conta. Não é necessário repetir a aplicação." : "O Windows já estava configurado. Nenhum valor foi alterado.") +
+                "Os ajustes foram gravados nos escopos indicados. Não é necessário repetir a aplicação." : "O Windows já estava configurado. Nenhum valor foi alterado.") +
                 "\r\n\r\n" + string.Join("\r\n", log.Concat(plan.Notes).Distinct());
             if (changed)
             {
@@ -216,7 +258,9 @@ internal sealed partial class MainForm
                 {
                     if (before != null)
                     {
-                        Reports.Schedule(before, result, plan.Changes.Where(c => !c.Restore && history.Changes.GetValueOrDefault(c.Item.Id) is { Pending: false }).Select(c => c.Item.Id).ToArray());
+                        Reports.Schedule(before, result, plan.Changes.Where(c => !c.Restore &&
+                            (Maximum.Standard(c.Item) ? history.Changes.GetValueOrDefault(c.Item.Id) is { Pending: false } :
+                                check.Decisions.GetValueOrDefault(c.Item.Id)?.Kind==ActionKind.Already)).Select(c => c.Item.Id).ToArray());
                         result += "\r\n\r\nReinicie quando puder e entre na mesma conta para concluir a comparação.";
                     }
                     else Reports.Cancel();

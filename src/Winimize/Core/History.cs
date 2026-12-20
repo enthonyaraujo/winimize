@@ -9,6 +9,7 @@ internal sealed record Choice(string Kind, string[] Selected, bool Restore = fal
 internal sealed class History
 {
     public string? Owner { get; set; }
+    public Guid MaximumId { get; set; }
     public Dictionary<string, Entry> Changes { get; set; } = new();
     // Keep the original on-disk field so existing backups continue to work.
     [System.Text.Json.Serialization.JsonPropertyName("Profile")]

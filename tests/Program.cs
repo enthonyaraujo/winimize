@@ -18,6 +18,54 @@ internal sealed class Fake : IValues
 internal static class Test
 {
     static int failures;
+    static void TestMaximum()
+    {
+        var owner = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var history = new History { MaximumId = owner };
+        var db = new Fake();
+        var planner = new Planner(db,history,_=>{});
+        var pc = Maximum.Targets(true,true,owner,history);
+        var user = Maximum.Targets(false,true,owner,history);
+        var widgets = Profiles.Items.Single(s=>s.Id=="widgets");
+        var all = pc.Concat(user).Append(widgets).ToArray();
+        Check(all.Length==87 && LegacyCatalog.Items.All(row=>all.Count(s=>
+            s.Path.Equals(row.Setting.Path,StringComparison.OrdinalIgnoreCase) && s.Name==row.Setting.Name &&
+            s.Target==row.Setting.Target && Maximum.Machine(s)==row.Machine)==1),"Máximo cobre todos os 87 destinos sem duplicar Widgets");
+        Check(pc.All(Maximum.Machine) && user.All(Maximum.Account) && Maximum.Standard(widgets),
+            "Máximo separa conta, máquina e preferências comuns");
+        var manual = pc.First(x=>x.Name=="AllowCloudSearch");
+        planner.Apply(planner.Plan([manual],new HashSet<string>{manual.Id}));
+        var foreign = pc.First(x=>x.Name=="AllowCortana");
+        planner.Apply(planner.Plan([foreign],new HashSet<string>{foreign.Id}),maximumId:other);
+        var before = pc.First(x=>x.Name=="EnableActivityFeed");
+        db.Values[before.Id] = before.Target;
+        var desired = pc.Concat(user).Select(x=>x.Id).ToHashSet();
+        var plan = planner.Plan(user,desired);
+        var machine = planner.Plan(pc,desired);
+        plan.Include(machine);
+        Check(Maximum.Signature(machine)==Maximum.Signature(plan.Filter(Maximum.Machine)) &&
+            Maximum.Signature(machine)!=Maximum.Signature(plan.Filter(Maximum.Account)),
+            "assinatura da revisão elevada contém apenas as alterações do computador");
+        Check(Maximum.Ordered(plan).First().Kind==ActionKind.Apply && Maximum.Ordered(plan).Last().Kind==ActionKind.Already,
+            "Máximo mostra mudanças antes dos itens já configurados");
+        planner.Apply(plan,maximumId:owner);
+        var journal = System.Text.Json.JsonSerializer.Deserialize<History>(System.Text.Json.JsonSerializer.Serialize(history))!;
+        var undo = Maximum.Targets(true,false,owner,journal).Concat(Maximum.Targets(false,false,owner,journal)).ToArray();
+        Check(undo.Length==desired.Count-3 && !undo.Contains(manual) && !undo.Contains(foreign) && !undo.Contains(before),
+            "troca de tipo só seleciona o que o Máximo gravou para a conta");
+        Check(Maximum.Targets(true,false,Guid.Empty,journal).Length==0,"histórico antigo não assume a autoria de ajustes manuais");
+        var outside = undo.First();
+        db.Values[outside.Id] = Value.Dword(99);
+        var restore = planner.Plan(undo,new HashSet<string>(),true);
+        planner.Apply(restore);
+        Check(restore.Partial && db.Values[outside.Id]==Value.Dword(99) && history.Changes.Count==3 &&
+            db.Values[manual.Id]==manual.Target && db.Values[foreign.Id]==foreign.Target,
+            "restaura o Máximo sem substituir mudanças externas, manuais ou de outras contas");
+        var projected = new UserRegistry(machine);
+        Check(projected.Enforced(Profiles.Items.Single(s=>s.Id=="edgeStart")) && projected.Enforced(widgets),
+            "prévia antecipa políticas do PC antes de gravar preferências da conta");
+    }
     static void TestOriginals()
     {
         var rows = LegacyCatalog.Items;
@@ -99,6 +147,7 @@ internal static class Test
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         TestOriginals();
+        TestMaximum();
         var db = new Fake();
         var h = new History();
         var planner = new Planner(db, h, _ => { });
@@ -503,8 +552,20 @@ internal static class Test
             }
             if (name == "compacto" || name == "estreito") Check(rail.Width <= f.LogicalToDeviceUnits(52), "menu recolhido em " + name);
             if (name == "preto") Check(f.BackColor.ToArgb() == Color.Black.ToArgb(), "tema preto puro");
+            if (name == "maximo")
+            {
+                var grid = content.Controls.OfType<OptionList>().Single();
+                var choice = (Choice)typeof(MainForm).GetMethod("CurrentChoice",flags)!.Invoke(f,[false])!;
+                Check(grid.Items.Cast<ListViewItem>().Count(row=>row.Tag is LegacyItem)==86 &&
+                    choice.Selected.Contains("widgets") && Maximum.Extras.All(x=>choice.Selected.Contains(x.Setting.Id)),
+                    "tela e escolha do Máximo incluem os 87 itens dos scripts");
+                Check(content.Controls.OfType<Label>().Any(label=>label.Text.Contains("87 ajustes")),
+                    "Máximo avisa sobre serviços e atualizações antes de aplicar");
+            }
             if (name == "ajustes")
             {
+                var choice = (Choice)typeof(MainForm).GetMethod("CurrentChoice",flags)!.Invoke(f,[false])!;
+                Check(!choice.Selected.Any(id=>id.StartsWith("legacy.")),"Personalizado não aplica os scripts do Máximo");
                 var grid = content.Controls.OfType<ListView>().Single();
                 var motion = grid.Items[3];
                 motion.Checked = true;

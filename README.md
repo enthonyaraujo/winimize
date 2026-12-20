@@ -12,7 +12,9 @@ O Winimize é um aplicativo portátil para Windows x64. Acompanhe o uso de CPU e
 
 Para investigar o consumo antes de escolher, abra **Diagnóstico → Analisar por 30 s** e **Inicialização → Verificar entradas**. Confira os programas com maior impacto e marque individualmente os que deseja impedir de abrir no logon. **Relatório** reúne comparações recentes e exporta métricas em JSON.
 
-Os ajustes de desempenho preservam o Defender e as atualizações do Windows. A remoção de aplicativos é uma ação independente e pode apagar dados locais. Restaurar ajustes de desempenho não reinstala aplicativos.
+**Máximo inclui os 87 ajustes dos scripts** e pode restringir atualizações, reduzir o isolamento de serviços e afetar controles parentais. A prévia identifica as mudanças da conta e do computador. As do computador exigem confirmação administrativa. Os três tipos preservam o Defender e suas exclusões. A remoção de aplicativos continua separada.
+
+Em **Otimização → Scripts originais e políticas**, escolha entre 47 políticas, 19 ajustes de jogos e 21 serviços. **Marcar todos** seleciona os itens disponíveis no escopo aberto. **PC como admin** abre uma janela separada para o computador. **Energia e limpeza** reúne as ações de manutenção.
 
 Consulte o [guia de uso](docs/USO.md) para entender os tipos de otimização, a restauração, as fontes oficiais de drivers e os limites de cada operação.
 
@@ -34,8 +36,8 @@ O script compila a solução, executa os testes básicos e publica um único arq
 | [tests](tests/) | Testes do aplicativo, da interface e dos catálogos |
 | [tools](tools/) | Publicação local e geração do ícone |
 | [docs](docs/) | [Desenvolvimento](docs/DESENVOLVIMENTO.md), [interface](docs/DESIGN.md) e guia de uso |
-| [legacy](legacy/) | Scripts originais, independentes do Winimize |
+| [legacy](legacy/) | Menu BAT, PowerShell, lançador e guia incorporados ao Winimize |
 
-**Atenção aos scripts antigos.** Os arquivos em `legacy/` podem alterar exclusões do Defender, serviços e políticas de atualização. O Winimize não os executa. Consulte os [avisos do legado](legacy/README.md) antes de abrir esses arquivos.
+**Atenção aos scripts antigos.** A opção **Executar scripts** abre o menu completo do BAT ou inicia o PowerShell original após confirmação. Essa execução ignora a seleção e o histórico da tabela. Pode alterar exclusões do Defender, restringir atualizações, interromper serviços e apagar arquivos. Consulte o [guia de uso](docs/USO.md).
 
 [Histórico de alterações](CHANGELOG.md)

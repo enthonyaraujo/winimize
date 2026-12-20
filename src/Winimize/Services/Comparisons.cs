@@ -65,8 +65,20 @@ internal static partial class Reports
             logon = Logon.Read();
         }
         var history = entries.Length > 0 ? Backups.Read() : new History();
+        LegacyValues? pc = null, user = null;
         foreach (var id in ids)
         {
+            if (id.StartsWith("legacy.") && Maximum.Extras.FirstOrDefault(row=>row.Setting.Id==id) is { } legacy)
+            {
+                try
+                {
+                    var source = legacy.Machine ? (pc ??= new(true)) : (user ??= new(false));
+                    bool matches = source.Get(legacy.Setting)==legacy.Setting.Target;
+                    lines.Add(legacy.Setting.Title+(matches ? " · valor confirmado" : " · configuração diferente"));
+                }
+                catch { lines.Add(legacy.Setting.Title+" · verificação indisponível"); }
+                continue;
+            }
             var entry = entries.FirstOrDefault(x => x.Eligible && x.Setting.Id == id);
             var setting = entry?.ActionFor(history) ?? settings.GetValueOrDefault(id);
             if (setting == null) { lines.Add("Alvo ausente ou identidade não confirmada."); continue; }

@@ -5,7 +5,7 @@ internal record Value(string Type, string Data)
     public static Value Dword(int number) => new("DWord", number.ToString());
 }
 internal record Setting(string Id, string Title, string Path, string Name, Value Target, string Impact, bool Separate = false);
-internal record Entry(Value? Before, Value Applied, bool Pending = false, Guid Operation = default, bool Restoring = false);
+internal record Entry(Value? Before, Value Applied, bool Pending = false, Guid Operation = default, bool Restoring = false, Guid MaximumId = default);
 internal record Change(Setting Item, Value? From, Value? To, bool Restore);
 internal enum ActionKind { Keep, Apply, Restore, Already, Enforced, Skipped }
 internal record Decision(Setting Item, ActionKind Kind, string Reason);
@@ -14,6 +14,18 @@ internal record Preview(List<Change> Changes, List<string> Notes)
     public Dictionary<string, Decision> Decisions { get; } = new();
     public bool Partial => Decisions.Values.Any(x => x.Kind == ActionKind.Skipped);
     public bool HasWrites => Changes.Any(c => c.From != c.To);
+    public void Include(Preview other)
+    {
+        Changes.AddRange(other.Changes);
+        Notes.AddRange(other.Notes);
+        foreach (var pair in other.Decisions) Decisions.Add(pair.Key,pair.Value);
+    }
+    public Preview Filter(Func<Setting,bool> keep)
+    {
+        var result = new Preview(Changes.Where(c=>keep(c.Item)).ToList(),[]);
+        foreach (var d in Decisions.Values.Where(d=>keep(d.Item))) result.Record(d.Item,d.Kind,d.Reason);
+        return result;
+    }
     public void Record(Setting item, ActionKind kind, string reason = "")
     {
         Decisions[item.Id] = new(item, kind, reason);
@@ -110,7 +122,7 @@ internal sealed class Planner(IValues source, History history, Action<History> s
         }
         return result;
     }
-    public List<string> Apply(Preview plan, Choice? choice = null)
+    public List<string> Apply(Preview plan, Choice? choice = null, Guid maximumId = default)
     {
         List<string> log = [];
         var operation = Guid.NewGuid();
@@ -139,7 +151,7 @@ internal sealed class Planner(IValues source, History history, Action<History> s
                 var prior = history.Changes.GetValueOrDefault(item.Id);
                 history.Changes[item.Id] = change.Restore
                     ? prior! with { Pending = true, Restoring = true }
-                    : new(change.From, item.Target, true, operation);
+                    : new(change.From, item.Target, true, operation, MaximumId:maximumId);
                 try { save(history); }
                 catch
                 {
@@ -152,7 +164,7 @@ internal sealed class Planner(IValues source, History history, Action<History> s
                 source.Put(item, change.To);
                 if (source.Get(item) != change.To) throw new IOException("Gravação não confirmada");
                 if (change.Restore) history.Changes.Remove(item.Id);
-                else history.Changes[item.Id] = new(change.From, item.Target, Operation: operation);
+                else history.Changes[item.Id] = new(change.From, item.Target, Operation: operation, MaximumId:maximumId);
                 save(history);
                 log.Add("OK · " + (change.Restore ? "Restaurado · " : "") + item.Title);
             }

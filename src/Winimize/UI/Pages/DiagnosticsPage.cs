@@ -18,7 +18,7 @@ internal sealed partial class MainForm
         • Restringir atualizações pode impedir correções.
         • Desativar serviços em lote pode afetar diagnósticos e dispositivos.
 
-        A tela Scripts originais permite revisar os 21 serviços individualmente.
+        Máximo inclui os 21 serviços e altera apenas o tipo de início. Scripts originais permite a revisão individual.
 
         """;
     DateTime[] cpuPeaks = [];

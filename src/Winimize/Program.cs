@@ -18,8 +18,10 @@ internal static class Program
             if (!first) return;
             if (report)
             {
-                if (Reports.Finish(args[1]).GetAwaiter().GetResult() is string result)
-                    MessageBox.Show(result, "Winimize · Relatório");
+                var pending = Reports.Waiting;
+                if (pending?.Id != args[1] || !Reports.Rebooted(pending)) return;
+                using var collector = new MainForm();
+                collector.CollectAfterLogon(pending);
                 return;
             }
             if (args.Length == 0 || apps) Application.Run(new MainForm(apps ? args[1] : null));

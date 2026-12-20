@@ -10,3 +10,11 @@ $RECYCLE.BIN/
 # Editor directories
 .vscode/
 .idea/
+.vs/
+*.csproj.user
+
+# .NET and local build outputs
+**/bin/
+**/obj/
+/dist/
+/artifacts/

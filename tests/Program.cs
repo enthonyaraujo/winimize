@@ -1,0 +1,350 @@
+using Winimize;
+using System.Xml.Linq;
+using System.Reflection;
+using System.Globalization;
+using System.Diagnostics;
+using System.Drawing.Imaging;
+internal sealed class Fake : IValues
+{
+    public Dictionary<string, Value?> Values = new();
+    public string? Fail, Blocked;
+    public HashSet<string> Policies = [];
+    public bool Enforced(Setting item) => Policies.Contains(item.Id);
+    public int Writes;
+    public Value? Get(Setting s) => Values.GetValueOrDefault(s.Id);
+    public void Put(Setting s, Value? v) { if (s.Id == Fail) throw new IOException(); Writes++; Values[s.Id] = v; }
+    public string? Block(Setting s) => s.Id == Blocked ? "Protegido" : null;
+}
+internal static class Test
+{
+    static int failures;
+    static void Check(bool ok, string title)
+    {
+        Console.WriteLine((ok ? "OK " : "FALHA ") + title);
+        if (!ok) failures++;
+    }
+    [STAThread]
+    static int Main(string[] args)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        var db = new Fake();
+        var h = new History();
+        var planner = new Planner(db, h, _ => { });
+        Setting[] items = Profiles.Items;
+        var full = items.Select(x => x.Id).ToHashSet();
+        var basic = new HashSet<string> { "edgeStart" };
+        var original = Value.Dword(1);
+        db.Values["glass"] = original;
+        var plan = planner.Plan(items, full);
+        Check(plan.Changes.Count == 6 && db.Values.Count == 1 && h.Changes.Count == 0, "prévia sem escrita");
+        planner.Apply(plan);
+        Check(planner.Plan(items, full).Changes.Count == 0 && h.Changes["glass"].Before == original, "repetição idempotente");
+        db.Values["motion"] = new("String", "manual");
+        var startup = Profiles.Startup("Spotify", false);
+        planner.Apply(planner.Plan([startup], new HashSet<string> { startup.Id }));
+        planner.Apply(planner.Plan(items, basic));
+        Check(db.Get(items[4]) == original && db.Get(items[0]) == Value.Dword(0) && db.Get(items[3])!.Data == "manual" && db.Get(startup) == startup.Target, "troca preserva ajuste comum, manual e inicialização");
+        planner.Apply(planner.Plan(items, full, true));
+        Check(db.Get(items[0]) == null && h.Changes.Count == 2, "restaura valor ausente, conserva conflitos");
+        db.Values["edgeStart"] = original; db.Blocked = "edgeBg";
+        Check(planner.Plan(items, basic).Changes.Count == 0, "política preexistente");
+        db.Fail = "widgets";
+        planner.Apply(planner.Plan(items, full));
+        Check(h.Changes["widgets"].Pending && db.Get(items[4]) == items[4].Target && db.Get(items[1]) == null, "falha parcial e bloqueio");
+        db.Fail = null;
+        plan = planner.Plan(items, full);
+        db.Values["widgets"] = original;
+        Check(planner.Apply(plan).Any(x => x.Contains("Falha")) && db.Get(items[2]) == original, "alteração durante revisão");
+        Check(Catalog.All.Length == 52 && Catalog.All.Count(x => x.Default) == 51 && !Catalog.All.Last().Default, "51 itens e Edge opcional");
+        var inv = new Inventory(["Microsoft.WindowsStore", "Microsoft.Paint", "Microsoft.WindowsCalculator", "Microsoft.Copilot", "Microsoft.WindowsNotepad", "Microsoft.ZuneMusic", "Microsoft.WindowsCamera", "Microsoft.Windows.Photos", "Clipchamp.Clipchamp"], ["Microsoft.WindowsAlarms"], ["cap:Language.Speech~~~pt-BR~0.0.1.0", "cap:Language.SpeechOther"], [], "contas atuais");
+        Check(Catalog.All.SelectMany(a => Catalog.Resolve(a, inv)).Count() == 3, "seleção exata de pacotes, proteção dos oito e idioma");
+        var copilot = Catalog.All.Single(a => a.Name == "Copilot");
+        var clock = Catalog.All.Single(a => a.Name == "Clock");
+        var blocked = inv with { Blocked = ["Microsoft.Copilot"] };
+        Check(Catalog.Inspect(copilot, null).Selectable == false && Catalog.Inspect(copilot, inv) is { Present: true, Selectable: true }, "estado consultado e instalação confirmada");
+        Check(Catalog.Inspect(copilot, blocked) is { Present: true, Selectable: false } && !Catalog.Resolve(copilot, blocked).Any(), "aplicativo protegido fica visível e não removível");
+        Check(Catalog.Inspect(clock, inv) is { Present: false, Selectable: true, Absent: false } && !Catalog.Bulk(inv).Contains(clock), "provisionado só para novas contas não entra na seleção em lote");
+        Check(Catalog.Inspect(copilot, inv with { Current = [] }) is { Absent: true, Selectable: false } && Catalog.Inspect(copilot, inv with { Unknown = ["Microsoft.Copilot"] }).Selectable == false, "ausente e estado incerto sem seleção");
+        Check(Catalog.Inspect(Catalog.All.Last(), inv with { Products = ["Microsoft Edge"] }) is { Present: true, Selectable: false }, "Edge detectado, somente manual");
+        var r = new Reading(DateTime.Now, null, 16, 8, 190, 70);
+        var report = Reports.Compare(new("id", r, "teste"), r with { Used = 9, Processes = 179 });
+        Check(report.Contains("Indisponível") && report.Contains("+1") && report.Contains("-11"), "relatório com aumentos, reduções e campo ausente");
+        var d = new Device("Teste", "Teste", "", "12.19.1.30", 28, @"PCI\VEN_8086&DEV_15D7&SUBSYS_225C17AA&REV_01", "Net");
+        Check(d.State == "Driver ausente" && (d with { Code = 22 }).State.Contains("Desativado") && Vendors.Page(new("X", "", []), d) == null, "códigos e fabricante desconhecido");
+        var offer = new Offer(d.Hardware.Split("&REV_")[0], new Version("12.19.1.37"), new("https://download.lenovo.com/"));
+        Check(Vendors.Compare(d with { Code = 0 }, [offer]) == offer && Vendors.Compare(d with { Code = 0, Version = "13.19.0.2" }, [offer]) == null, "comparação entre versões da mesma linha");
+        var l = new Launch("X", "Pasta", "sid|dest|A", "Opcional", true, true, "dest");
+        Check(!l.Duplicate([l, l with { Key = "sid|dest|B" }]) && l.Duplicate([l, l with { Origin = "Run" }]), "argumentos na detecção de duplicatas");
+        var scripts = string.Join("\n", new[] { "Audit", "Drivers", "Hardware", "Health", "Inventory", "RemoveApps", "ServicesCount", "Startup" }.Select(Scripts.Body));
+        Check(!new[] { "Add-MpPreference", "Set-MpPreference", "Remove-MpPreference", "Set-NetFirewall", "Stop-Service", "Set-Service", "Disable-ScheduledTask", "Otimizador_Gamer", "otimizar_gpedit" }.Any(name => scripts.Contains(name, StringComparison.OrdinalIgnoreCase)),
+            "scripts incorporados sem comandos de alteração do Defender, serviços, firewall ou chamadas legadas");
+        Check(!Profiles.Items.Any(i => i.Path.Contains("Defender") || i.Path.Contains("WindowsUpdate") || i.Path.Contains("Firewall")), "perfis sem gravações em políticas de proteção");
+        Check(Catalog.All.Single(i => i.Name == "Microsoft Edge").Targets == "" &&
+            !Catalog.All.Any(i => i.Targets.Contains("WebView2")), "Edge manual e WebView2 preservado");
+        var stopped = new Fake { Fail = "edgeStart" };
+        var interrupted = new History();
+        var retry = new Planner(stopped, interrupted, _ => { });
+        retry.Apply(retry.Plan(items, basic));
+        stopped.Fail = null; retry.Apply(retry.Plan(items, basic));
+        Check(!interrupted.Changes["edgeStart"].Pending && interrupted.Changes["edgeStart"].Before == null, "retomada após falha de escrita");
+        var saved = new Fake();
+        var backup = new Planner(saved, new History(), _ => throw new IOException("sem espaço"));
+        try { backup.Apply(backup.Plan(items, basic)); } catch (IOException) { }
+        Check(saved.Values.Count == 0, "falha de backup impede a escrita");
+        Choices();
+        if (args.Contains("--measure")) Measure();
+        if (args.Contains("--ui")) Screens();
+        SynchronizationContext.SetSynchronizationContext(null);
+        if (args.Contains("--local")) LocalQueries().GetAwaiter().GetResult();
+        if (args.Contains("--lenovo"))
+        {
+            try { Console.WriteLine("Versões comparáveis em catálogo público: " + Vendors.ScanAll(new("LENOVO", "20KH", [d with { Code = 0 }])).GetAwaiter().GetResult().Reports.Sum(x => x.Offers.Count)); }
+            catch (Exception e) { Console.WriteLine(e.Message); }
+        }
+        DriverTests();
+        if (args.Contains("--drivers")) DriverQueries().GetAwaiter().GetResult();
+        return failures;
+    }
+    static async Task DriverQueries()
+    {
+        async Task TestSource(Computer pc, int build = 26100)
+        {
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(38));
+                var offers = pc.ComputerMaker == "HP" ? await Vendors.HP(pc, build, timeout.Token) : await Vendors.Dell(pc, build, timeout.Token);
+                Check(offers.Count > 0, pc.ComputerMaker + " XML oficial · " + offers.Count + " entradas compatíveis");
+            }
+            catch (Exception e) { Console.WriteLine(e); Check(false, pc.ComputerMaker + " indisponível"); }
+        }
+        async Task Real()
+        {
+            var pc = await Scripts.Query<Computer>("Drivers");
+            var scan = await Vendors.ScanAll(pc);
+            foreach (var item in scan.Reports) Console.WriteLine(item.Name + " " + (item.Error ?? item.Offers.Count + " ofertas"));
+            foreach (var dev in pc.Devices)
+                if (scan.Best(dev) is Offer o) Console.WriteLine(dev.Name + " " + dev.Version + " -> " + o.Version + " " + o.Source.Host + " " + o.Label);
+        }
+        async Task Boards()
+        {
+            var lan = new Device("Realtek PCIe", "Realtek", "Realtek", "1125.21.903.2024", 0, @"PCI\VEN_10EC&DEV_8125&SUBSYS_00000000", "Net");
+            var gpu = new Device("AMD Radeon RX 7800 XT", "AMD", "AMD", "32.0.32000.1000", 0, @"PCI\VEN_1002&DEV_747E&SUBSYS_00000000", "Display");
+            var scan = await Vendors.ScanAll(new("ASUS", "TUF GAMING B550-PLUS", [lan, gpu]));
+            foreach (var result in scan.Reports) Console.WriteLine(result.Name + " · " + (result.Error ?? result.Offers.Count + " versões disponíveis"));
+        }
+        await Task.WhenAll(Real(), Boards(), TestSource(new("HP", "HP Z4 G4 Workstation", [], "81C5")), TestSource(new("Dell Inc.", "Latitude 5420", [], SystemCode: "0A20")));
+    }
+    static void DriverTests()
+    {
+        var missing = new Device("Sem ID", null!, null!, null!, 28, null!, null!);
+        var emptyScan = Vendors.ScanAll(new("PC", "Teste", [missing])).GetAwaiter().GetResult();
+        Check(missing.Hardware == "" && emptyScan.State(missing) == "Driver ausente", "dispositivo sem código de hardware não interrompe o inventário");
+        var source = new Uri("https://www.acer.com/");
+        var audio = new Device("Realtek Audio", "Realtek", "Realtek Semiconductor Corp.", "6.0.9826.1", 0, @"INTELAUDIO\FUNC_01&VEN_10EC&DEV_0245&SUBSYS_1025171E&REV_1000", "MEDIA");
+        var pc = new Computer("Acer", "Nitro ANV15-51", [audio]);
+        string table = "<title>Download Acer Nitro ANV15-51 Drivers</title><tr><td>Audio</td><td>Audio Driver(ALC245)</td><td>Realtek</td><td>2026</td><td>6.0.9900.1</td><td>Windows 11 64-bit</td></tr>";
+        Check(Vendors.Acer(pc, 26100, source, table).Count == 1 && Vendors.Acer(pc, 19045, source, table).Count == 0 && Vendors.Acer(pc, 26100, source, table.Replace("ALC245", "ALC256")).Count == 0, "Acer · modelo, Windows e codec");
+        var nv = new Device("NVIDIA GeForce RTX 3050 6GB Laptop GPU", "NVIDIA", "NVIDIA", "32.0.16.2147", 0, @"PCI\VEN_10DE&DEV_25AC&SUBSYS_171E1025&REV_A1", "DISPLAY");
+        var api = Vendors.NvidiaEndpoint(nv, 26100)!;
+        const string data = """{"Success":"1","Request":[{"deviceID":"25AC","osID":"135"}],"IDS":[{"downloadInfo":{"Name":"GeForce Game Ready Driver","OSName":"Windows 11","Version":"621.48","IsWHQL":"1","IsBeta":"0","IsActive":"1","Is64Bit":"1","IsCRD":"0","ID":"123"}}]}""";
+        Check(Vendors.Nvidia(nv, 26100, api, data).Single().Version == new Version("32.0.16.2148") && Vendors.Nvidia(nv, 26100, api, data.Replace("25AC", "25AD")).Count == 0, "NVIDIA · código PCI e versão normalizada");
+        var wifi = new Device("Intel(R) Wi-Fi 6E AX211 160MHz", "Intel", "Intel", "24.1.0.2", 0, @"PCI\VEN_8086&DEV_1111&SUBSYS_00000000", "Net");
+        Check(Vendors.Intel(new("Teste", "", [wifi]), new Uri("https://www.intel.com/"), "<li>Wi-Fi 24.5.0.3 for AX211</li><li>Wi-Fi 24.8.0.1 for AX210</li>").Count == 1, "Intel Wi-Fi · separação de modelos");
+        var lan = new Device("Realtek LAN", "Realtek", "Realtek", "1125.21.903.2024", 0, @"PCI\VEN_10EC&DEV_8125&SUBSYS_00000000", "Net");
+        Check(Vendors.Asus(new("ASUS", "TUF GAMING B550-PLUS", [lan]), "TUF GAMING B550-PLUS", 26100, new("https://www.asus.com/"), "<title>TUF GAMING B550-PLUS - Support</title><div class='abcfileTitle'>Realtek RTL8125 LAN driver v1125.27.50.919 for Windows 11 64-bit.</div>").Count == 1, "ASUS · correspondência de placa e controlador");
+        var amd = nv with { Provider = "AMD", Maker = "AMD", Hardware = @"PCI\VEN_1002&DEV_1234", Name = "AMD Radeon RX 7800 XT" };
+        Check(Vendors.AmdEndpoint(amd)?.Host == "www.amd.com" && Vendors.AmdEndpoint(amd with { Name = "AMD Radeon Graphics" }) == null, "AMD · evita GPU ambígua");
+        Check(Vendors.Trusted(api) && !Vendors.Trusted(new("https://www.acer.com.example.org/")) && !Vendors.Trusted(new("http://www.acer.com/")) && !Vendors.Trusted(new("https://other@www.acer.com/")) && !Vendors.Trusted(new("https://www.acer.com:444/")), "origens HTTPS e portas permitidas");
+        Scan partial = new([new("A", source, x => true, [], "offline"), new("B", source, x => x == audio, Vendors.Acer(pc, 26100, source, table), null)]);
+        string generic = "<tr><td>Driver</td><td>" + audio.Hardware + "</td><td>Windows 11 x64</td><td>6.0.9827.1</td></tr>";
+        Check(Vendors.TableEntries(generic, source, [audio], 26100).Count == 1 && Vendors.TableEntries(generic.Replace("0245", "0244"), source, [audio], 26100).Count == 0 && Vendors.TableEntries(generic, source, [audio], 19045).Count == 0, "tabelas oficiais · ID exato e Windows");
+        Check(Vendors.ModelLink("<a href='https://example.com/support'>Nitro ANV15-51</a>", source, [audio], pc.Model) == null && Vendors.ModelLink("<a href='/support/model'>Nitro ANV15-51</a>", source, [audio], pc.Model)?.Host == "www.acer.com", "vínculo oficial de modelo sem salto de domínio");
+        Check(Vendors.TableSources(pc).Any(x => x.Source.Host == "www.realtek.com"), "consulta independente ao fabricante do componente");
+        Check(partial.State(audio) == "Atualização disponível" && partial.State(nv) == "Consulta incompleta" && partial.State(audio with { Code = 28 }) == "Driver ausente", "falha isolada da fonte mantém os demais resultados");
+    }
+    static async Task LocalQueries()
+    {
+        foreach (string query in new[] { "Hardware", "Startup", "Drivers", "Inventory", "ServicesCount", "Health", "Audit" })
+            try
+            {
+                var output = await Scripts.Run(query);
+                Type? type = query switch { "Hardware" => typeof(Hardware), "Startup" => typeof(Launch[]), "Drivers" => typeof(Computer), "Inventory" => typeof(Inventory), _ => null };
+                if (type != null) System.Text.Json.JsonSerializer.Deserialize(output, type);
+                Check(output.Length > 0, query);
+            }
+            catch (Exception e) { Check(false, query + " " + e.Message[..Math.Min(e.Message.Length, 250)]); }
+    }
+    static void Choices()
+    {
+        var db = new Fake { Policies = ["edgeStart", "edgeBg", "widgets"] };
+        var h = new History();
+        h.Changes["widgets"] = new(null, Value.Dword(0), true);
+        var entries = Profiles.Items;
+        foreach (var item in entries.Where(x => x.Id is "glass" or "motion")) db.Values[item.Id] = item.Target;
+        string? json = null;
+        var engine = new Planner(db, h, s => json = System.Text.Json.JsonSerializer.Serialize(s));
+        var max = new Choice("Máximo", entries.Where(x => Choice.Wants(x, 2, new HashSet<string>(), false)).Select(x => x.Id).ToArray());
+        var preview = engine.Plan(entries, max.Selected.ToHashSet());
+        Check(!preview.HasWrites && !preview.Partial && preview.Decisions["widgets"].Kind == ActionKind.Enforced && preview.Decisions["restart"].Kind == ActionKind.Keep, "políticas já atendidas e reabertura independente");
+        engine.Apply(preview, max);
+        var reopened = System.Text.Json.JsonSerializer.Deserialize<History>(json!)!;
+        Check(reopened.Matches(max) && !reopened.Incomplete && db.Writes == 0 && !reopened.Changes.ContainsKey("widgets"), "escolha persiste mesmo sem nova escrita no Windows");
+        var device = new Fake();
+        var history = new History();
+        var first = new Planner(device, history, s => json = System.Text.Json.JsonSerializer.Serialize(s));
+        device.Values["glass"] = Value.Dword(0);
+        var custom = new Choice("Personalizado", ["glass", "motion", "restart"]);
+        first.Apply(first.Plan(entries, custom.Selected.ToHashSet()), custom);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<History>(json!)!;
+        Check(restored.Matches(custom) && restored.Custom!.ToHashSet().SetEquals(["glass", "motion"]) && restored.Selected!.Contains("restart") && !restored.Changes.ContainsKey("glass"), "personalização salva inclusive se o ajuste já existia");
+        var next = new Planner(device, restored, _ => { });
+        var pending = next.Plan(entries, restored.Selected!.ToHashSet());
+        Check(!pending.HasWrites && !pending.Partial && device.Writes == 2, "reabrir não reaplica nada");
+        var conservative = new Choice("Conservador", ["edgeStart", "restart"]);
+        var swap = next.Plan(entries, conservative.Selected.ToHashSet());
+        Check(swap.Decisions["motion"].Kind == ActionKind.Restore && swap.Decisions["glass"].Kind == ActionKind.Keep && swap.Decisions["restart"].Kind == ActionKind.Already, "troca diferencia restauração e manutenção");
+        next.Apply(swap, conservative);
+        Check(device.Values["motion"] == null && device.Values["glass"] == Value.Dword(0) && restored.Custom!.Contains("glass"), "troca conserva preferências anteriores e opções personalizadas");
+        next.Apply(next.Plan(entries, new HashSet<string>(), true), new Choice("Restaurar", [], true));
+        Check(restored.TypeName == null && restored.Selected == null && restored.Changes.Count == 0, "restaurar apaga somente a escolha ativa");
+        Check(System.Text.Json.JsonSerializer.Deserialize<History>("""{"Profile":"Personalizável"}""")!.TypeName == "Personalizado", "compatibilidade com versão anterior");
+        var interrupted = new History();
+        var conflict = new Planner(new Fake { Blocked = "edgeStart" }, interrupted, _ => { });
+        conflict.Apply(conflict.Plan(entries, conservative.Selected.ToHashSet()), conservative);
+        Check(interrupted.Incomplete, "política conflitante impede indicar aplicação completa");
+    }
+    static void Measure()
+    {
+        using var f = new MainForm { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new(-8000, -8000), Opacity = 0 };
+        using var self = Process.GetCurrentProcess();
+        var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var field = typeof(MainForm).GetField("reading", flags)!;
+        void Pump(int ms)
+        {
+            var time = Stopwatch.StartNew();
+            while (time.ElapsedMilliseconds < ms) { Application.DoEvents(); Thread.Sleep(50); }
+        }
+        void Sample(bool visible)
+        {
+            self.Refresh();
+            var cpu = self.TotalProcessorTime;
+            var before = field.GetValue(f);
+            var sw = Stopwatch.StartNew();
+            Pump(9500);
+            self.Refresh();
+            var use = (self.TotalProcessorTime - cpu).TotalSeconds / sw.Elapsed.TotalSeconds / Environment.ProcessorCount * 100;
+            Console.WriteLine($"{(visible ? "Painel" : "Minimizado")} · {self.WorkingSet64 / 1048576d:0.0} MiB residentes · CPU {use:0.000}%");
+            Check(before != null && (!ReferenceEquals(field.GetValue(f), before)) == visible, "monitor " + (visible ? "ativo" : "pausado"));
+        }
+        f.Show(); Pump(8500);
+        Sample(true);
+        var counters = (DashboardCounters)typeof(MainForm).GetField("counters", flags)!.GetValue(f)!;
+        var hw = (Hardware)typeof(MainForm).GetField("hw", flags)!.GetValue(f)!;
+        Console.WriteLine($"Contadores · GPU {counters.Gpu.HasValue} · rede {counters.Transfer.HasValue} · aplicativos {hw.Apps.HasValue} · serviços {hw.Services.HasValue}");
+        f.WindowState = FormWindowState.Minimized; Pump(150); Sample(false);
+        Check(counters.Gpu == null && counters.Transfer == null, "contadores de GPU e rede pausados");
+        f.WindowState = FormWindowState.Normal; Pump(500);
+        var timer = (System.Windows.Forms.Timer)typeof(MainForm).GetField("timer", flags)!.GetValue(f)!;
+        Check(timer.Enabled && timer.Interval == 3000, "retomada em 3 segundos");
+        f.Close(); Check(!timer.Enabled, "timer encerrado");
+    }
+    static void Screens()
+    {
+        Directory.CreateDirectory("artifacts");
+        using var f = new MainForm { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new(-8000, -8000), Opacity = 0 };
+        var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        void Set(string name, object v) => typeof(MainForm).GetField(name, flags)!.SetValue(f, v);
+        f.Show(); Application.DoEvents();
+        f.SelectTheme("Grafite");
+        Set("hw", new Hardware("13th Gen Intel(R) Core(TM) i5-13420H", "16 GB instalados", "NVIDIA GeForce RTX 3050 6GB Laptop GPU", "C: NVMe · 189 GB de 476 GB", "teste", "Nitro ANV15-51", "Microsoft Windows 11 Home", 81, 88));
+        Set("reading", new Reading(DateTime.Now, 8, 16, 9.6, 168));
+        Set("adapters", new Adapter[] { new("NVIDIA GeForce RTX 3050 6GB Laptop GPU", 6UL << 30, 8UL << 30) });
+        Set("free", 189.2d); Set("total", 475.68d);
+        var content = (Panel)typeof(MainForm).GetField("canvas", flags)!.GetValue(f)!;
+        var rail = (Panel)typeof(MainForm).GetField("rail", flags)!.GetValue(f)!;
+        var counters = (DashboardCounters)typeof(MainForm).GetField("counters", flags)!.GetValue(f)!;
+        typeof(DashboardCounters).GetProperty("Gpu")!.SetValue(counters, 5d);
+        typeof(DashboardCounters).GetProperty("Transfer")!.SetValue(counters, 411000d);
+        Check(f.Text == "Winimize" && typeof(MainForm).Assembly.GetName().Name == "Winimize", "nome da janela e do assembly");
+        Check(Path.GetFileName(Local.ResolveFolder(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()))) == "Winimize", "diretório de nova instalação");
+        var initial = f.ClientSize;
+        foreach (var (name, tab, mode, light) in new[] { ("painel", 0, 0, false), ("claro", 0, 0, true), ("preto", 0, 0, false), ("maximo", 6, 2, false), ("ajustes", 6, 1, true), ("apps", 3, 1, false), ("diagnostico", 4, 0, false), ("drivers", 2, 0, false), ("inicio", 1, 0, false), ("relatorio", 5, 0, false), ("aparencia", 7, 0, false), ("compacto", 0, 0, false), ("estreito", 0, 0, false) })
+        {
+            Set("tab", tab); Set("mode", mode); Set("light", light); Set("black", name == "preto"); Set("collapsed", name == "compacto");
+            if (name == "estreito") f.ClientSize = new Size(760, 570);
+            if (name == "apps") Set("inventory", new Inventory(["Microsoft.WindowsTerminal", "Microsoft.ScreenSketch", "Microsoft.Copilot"], ["Microsoft.WindowsAlarms"], [], ["Microsoft Edge"], "contas atuais", ["Microsoft.Copilot"]));
+            typeof(MainForm).GetMethod("Render", flags)!.Invoke(f, null);
+            if (name == "apps")
+            {
+                var grid = content.Controls.OfType<ListView>().Single();
+                Check(grid.CheckedItems.Count == 0, "lista abre sem nenhuma seleção");
+                var absent = grid.Items.Cast<ListViewItem>().First(x => x.SubItems[1].Text == "Ausente");
+                Check(((OptionList)grid).ReadOnlyRows.Contains(absent), "app ausente não exibe caixa de seleção");
+                absent.Checked = true;
+                Check(!absent.Checked, "interface rejeita marcação de item ausente");
+                var protectedRow = grid.Items.Cast<ListViewItem>().First(x => x.SubItems[1].Text.Contains("protegido"));
+                protectedRow.Checked = true;
+                Check(!protectedRow.Checked, "interface rejeita marcação de item protegido");
+                grid.Items[0].Checked = true;
+                var picked = (HashSet<AppItem>)typeof(MainForm).GetField("chosen", flags)!.GetValue(f)!;
+                Check(grid.Items[0].Checked && picked.Count == 1, "seleção individual de instalado");
+                grid.Items[0].Checked = false;
+                Check(picked.Count == 0, "desmarcar retira da revisão");
+                var actions = content.Controls;
+                actions.OfType<Button>().Single(b => b.Text == "Marcar instalados").PerformClick();
+                Check(picked.Select(x => x.Name).ToHashSet().SetEquals(["Snipping Tool", "Windows Terminal"]), "marcação em lote apenas de instalados elegíveis");
+                actions.OfType<Button>().Single(b => b.Text == "Limpar seleção").PerformClick();
+                Check(picked.Count == 0, "limpar seleção");
+            }
+            if (name == "painel")
+            {
+                Check(content.Controls.Count == 16 && rail.Controls.Count == 10, "painel com 16 cartões e navegação");
+                Check(content.BackColor.R == 39 && f.BackColor.R == 32, "grafite com dois planos");
+                Check(content.Controls.Cast<Control>().All(c => c.Right <= content.Width && c.Bottom <= content.Height), "cartões dentro da janela");
+            }
+            if (name == "compacto" || name == "estreito") Check(rail.Width <= f.LogicalToDeviceUnits(52), "menu recolhido em " + name);
+            if (name == "preto") Check(f.BackColor.ToArgb() == Color.Black.ToArgb(), "tema preto puro");
+            if (name == "ajustes")
+            {
+                var grid = content.Controls.OfType<ListView>().Single();
+                var motion = grid.Items[3];
+                motion.Checked = true;
+                Check(motion.SubItems[1].Text != "Manter", "seleção personalizada atualiza prévia");
+                motion.Checked = false;
+            }
+            using var bmp = new Bitmap(f.ClientSize.Width, f.ClientSize.Height);
+            f.Controls[0].DrawToBitmap(bmp, f.ClientRectangle);
+            bmp.Save("artifacts/" + name + ".png", ImageFormat.Png);
+        }
+        using (var dialog = f.BuildDialog("Remoção permanente · todas as contas", "Exemplo para revisão. A remoção pode apagar dados locais. Confira os itens escolhidos antes de continuar.", "Remover", true))
+        {
+            dialog.Opacity = 0; dialog.StartPosition = FormStartPosition.Manual; dialog.Location = new(-8000, -8000); dialog.Show();
+            var field = dialog.Controls.OfType<Panel>().Single().Controls.OfType<TextBox>().Single();
+            var ok = field.Parent!.Controls.OfType<Button>().Single(b => b.Text == "Remover");
+            Check(!ok.Enabled && dialog.CancelButton != null, "confirmação protegida e opção de voltar");
+            field.Text = "REMOVER"; Check(ok.Enabled, "confirmação explícita");
+            field.Text = ""; Check(!ok.Enabled, "limpar confirmação volta a bloquear a remoção");
+            using var bmp = new Bitmap(dialog.Width, dialog.Height);
+            dialog.DrawToBitmap(bmp, new Rectangle(Point.Empty, dialog.Size));
+            bmp.Save("artifacts/confirmacao.png", ImageFormat.Png);
+            dialog.Close();
+        }
+        var toggle = rail.Controls.OfType<Button>().Single(b => b.Text == "Recolher ou expandir menu");
+        toggle.PerformClick();
+        Check(rail.Width == f.LogicalToDeviceUnits(171), "expansão manual em janela estreita");
+        f.ClientSize = initial;
+        f.SelectTheme("Windows");
+        rail.Controls.OfType<Button>().Single(b => b.Text == "Aparência").PerformClick();
+        Check(content.Controls.OfType<Button>().Select(b => b.Text).SequenceEqual(["Windows", "Grafite", "Preto", "Claro"]), "quatro opções de tema");
+        Check(content.Controls.OfType<Label>().Any(x => x.Text.Contains("Tema atual · Windows")), "tema do sistema selecionado");
+        f.SelectTheme("Grafite");
+        rail.Controls.OfType<Button>().Single(b => b.Text == "Otimização").PerformClick();
+        Check(content.Controls.OfType<Button>().Any(b => b.AccessibleName == "Conservador"), "navegação até otimização");
+        rail.Controls.OfType<Button>().Single(b => b.Text == "Início").PerformClick();
+        Check(content.Controls.Count == 16, "retorno ao painel");
+        f.Close();
+        Console.WriteLine("RAM residente do teste com capturas: " + Process.GetCurrentProcess().WorkingSet64 / 1048576 + " MB");
+    }
+}

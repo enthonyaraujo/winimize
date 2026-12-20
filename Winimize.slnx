@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Winimize/Winimize.csproj" />
+  <Project Path="tests/Testes.csproj" />
+</Solution>

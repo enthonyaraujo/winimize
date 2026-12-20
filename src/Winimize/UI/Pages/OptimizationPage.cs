@@ -65,8 +65,10 @@ internal sealed partial class MainForm
             {
                 var item = LegacyCatalog.Find(d.Item)!;
                 string scope = item.Machine ? "PC" : "Conta";
-                string effect = d.Kind==ActionKind.Skipped ? d.Reason : d.Kind==ActionKind.Restore ?
+                string effect = d.Kind is ActionKind.Skipped or ActionKind.Protected ? d.Reason : d.Kind==ActionKind.Restore ?
                     "Recupera o valor anterior ao Máximo." : d.Item.Impact;
+                if (d.Item==Delivery.Policy.Setting && d.Kind==ActionKind.Apply)
+                    effect = "Só desliga o P2P. O DoSvc continua disponível para downloads.";
                 var row = new ListViewItem([scope+" · "+d.Item.Title,
                     d.Kind==ActionKind.Apply ? (item.Machine ? "Aplicar · admin" : "Aplicar") : ActionName(d),effect])
                 {
@@ -87,13 +89,21 @@ internal sealed partial class MainForm
                 + preview.Changes.Count(c=>!Maximum.Standard(c.Item) && c.From!=c.To);
             bool matches = history.Matches(CurrentChoice());
             bool ready = matches && !preview.HasWrites && !preview.Partial && !history.Incomplete && preview.Changes.Count == 0;
-            saved.Text = history.TypeName == null ? "Nenhum tipo salvo" : ready ? "Aplicado · " + history.TypeName :
-                history.Incomplete ? "Aplicação parcial · " + history.TypeName : "Última escolha · " + history.TypeName;
-            saved.ForeColor = ready ? Green : history.Incomplete ? Alert : Soft;
+            int preserved = preview.ProtectedCount;
+            bool protectedOnly = matches && preserved>0 && !preview.Partial && preview.Changes.Count==0;
+            saved.Text = history.TypeName == null ? "Nenhum tipo salvo" :
+                protectedOnly ? $"{history.TypeName} · {preserved} "+(preserved==1?"serviço protegido":"serviços protegidos") :
+                ready ? "Aplicado · " + history.TypeName :
+                history.Incomplete ? "Última aplicação parcial · " + history.TypeName : "Última escolha · " + history.TypeName;
+            saved.ForeColor = protectedOnly ? Alert : ready ? Green : history.Incomplete ? Alert : Soft;
             apply.Enabled = !ready;
-            apply.Text = ready ? "Já aplicado" : preview.Partial && !preview.HasWrites ? "Ver restrições" : "Aplicar otimização";
-            status.ForeColor = preview.Partial ? Alert : Green;
-            status.Text = preview.Partial ? $"{changes} mudanças · há restrições" : ready ? "Valores conferidos." : changes == 0 ?
+            apply.Text = ready ? (preserved>0 ? "Sem pendências" : "Já aplicado") :
+                preview.Partial && !preview.HasWrites ? "Ver restrições" :
+                !preview.HasWrites && preserved>0 ? "Salvar escolha" : "Aplicar otimização";
+            status.ForeColor = preview.Partial || preserved>0 ? Alert : Green;
+            status.Text = preview.Partial ? $"{changes} mudanças · há restrições" : protectedOnly ? "Nenhuma mudança pendente" :
+                preserved>0 ? $"{changes} "+(changes==1?"mudança":"mudanças")+$" · {preserved} "+(preserved==1?"protegido":"protegidos") :
+                ready ? "Valores conferidos." : changes == 0 ?
                 "Sem alterações necessárias." : $"{changes} " + (changes == 1 ? "mudança" : "mudanças") + " · 10 a 20 s";
         }
         list.ItemCheck += (_, e) =>
@@ -137,6 +147,7 @@ internal sealed partial class MainForm
         ActionKind.Restore => "Restaurar",
         ActionKind.Already => "Já configurado",
         ActionKind.Enforced => "Definido por política",
+        ActionKind.Protected => "Protegido",
         ActionKind.Skipped => "Não alterar",
         _ => row.Item.Id switch
         {
@@ -166,7 +177,7 @@ internal sealed partial class MainForm
     };
     Color Tone(Decision row) => row.Kind switch
     {
-        ActionKind.Skipped => Alert,
+        ActionKind.Skipped or ActionKind.Protected => Alert,
         ActionKind.Keep => Soft,
         ActionKind.Already or ActionKind.Enforced => Green,
         _ => Blue
@@ -184,6 +195,8 @@ internal sealed partial class MainForm
         string intro = extra.Length==0 ? "" :
             (mode==2 && plan.Decisions.Values.Any(d=>!Maximum.Standard(d.Item) && d.Kind!=ActionKind.Restore) ? MaximumRisk : MaximumUndo)
             + "\r\nOs itens do PC exigem confirmação administrativa. A execução integral dos scripts, a limpeza e as exclusões do Defender ficam de fora.\r\n\r\n";
+        if (plan.Changes.Any(c=>Delivery.Relevant(c.Item) && c.From!=c.To))
+            intro = Delivery.Notice(plan)+intro;
         return intro + (extra.Length==0 ? "" : extra+"\r\n\r\n") + string.Join("\r\n\r\n", lines) +
             "\r\n\r\nAplicativos instalados, inicialização individual, Defender, firewall e tarefas permanecem como estão." +
             "\r\n\r\nOs ajustes persistem após reiniciar. O Windows, o administrador ou você podem alterá-los depois. Não há reaplicação automática.";
@@ -240,32 +253,41 @@ internal sealed partial class MainForm
                     group.Any(c => log.Any(x => x.StartsWith("OK · ") && x.EndsWith(c.Item.Title))))
                     log.Add(group.Key + " · ajuste parcial. Use Desfazer itens para revisar o grupo.");
             var check = CurrentPlan(restore);
+            if (check.Changes.Any(c=>c.Item==Delivery.Policy.Setting && !c.Restore) &&
+                plan.Changes.Any(c=>c.Item==Delivery.Service && !c.Restore))
+                log.Add("O serviço foi mantido. Revise o Máximo para aprovar a alternativa de desligar apenas o P2P.");
             bool partial = plan.Partial || check.Partial || check.HasWrites || log.Any(x=>x.StartsWith("Falha"));
             history.Remember(choice,partial);
             Backups.Save(history);
-            if (check.HasWrites)
+            if (check.HasWrites && !log.Any(x=>x.StartsWith("Falha")))
                 log.Add("A verificação final encontrou uma diferença. Confira o estado em Otimização.");
             if (restore && !partial) { mode = 0; restart = false; }
             bool changed = log.Any(x => x.StartsWith("OK"));
             var title = partial ? "Aplicação parcial" : restore ? "Ajustes restaurados" : changed ? "Otimização aplicada" : "Escolha salva";
+            var protectedItems = Maximum.Ordered(check).Where(d=>d.Kind==ActionKind.Protected).ToArray();
+            string preserved = string.Join("\r\n",protectedItems.Select(d=>$"{d.Item.Name} · {d.Reason}"));
             string result = title + " · " + choice.Kind + "\r\n" +
                 (partial ? "Confira os itens com restrições ou falhas." : restore ? "Histórico de alterações revertido." : changed ?
-                "Os ajustes foram gravados nos escopos indicados. Não é necessário repetir a aplicação." : "O Windows já estava configurado. Nenhum valor foi alterado.") +
-                "\r\n\r\n" + string.Join("\r\n", log.Concat(plan.Notes).Distinct());
+                "Os ajustes disponíveis foram gravados nos escopos indicados." : "Nenhuma alteração necessária nos itens disponíveis.") +
+                (preserved.Length==0 ? "" : "\r\n\r\n"+preserved) +
+                "\r\n\r\n" + string.Join("\r\n", log.Concat(plan.Filter(s=>plan.Decisions[s.Id].Kind!=ActionKind.Protected).Notes).Distinct());
             if (changed)
             {
                 try
                 {
-                    if (before != null)
+                    var delivery = Delivery.ForVerification(plan,check);
+                    if (before != null || delivery != null)
                     {
                         Reports.Schedule(before, result, plan.Changes.Where(c => !c.Restore &&
                             (Maximum.Standard(c.Item) ? history.Changes.GetValueOrDefault(c.Item.Id) is { Pending: false } :
-                                check.Decisions.GetValueOrDefault(c.Item.Id)?.Kind==ActionKind.Already)).Select(c => c.Item.Id).ToArray());
-                        result += "\r\n\r\nReinicie quando puder e entre na mesma conta para concluir a comparação.";
+                                check.Decisions.GetValueOrDefault(c.Item.Id)?.Kind==ActionKind.Already)).Select(c => c.Item.Id).ToArray(),delivery);
+                        result = (delivery==null ? "Comparação agendada." :
+                            "Verificação do DoSvc agendada. Confira o resultado em Relatório.") +
+                            " Reinicie quando puder e entre na mesma conta.\r\n\r\n"+result;
                     }
                     else Reports.Cancel();
                 }
-                catch (Exception e) { warning = "Comparação automática indisponível. " + e.Message; }
+                catch (Exception e) { warning = "Não foi possível agendar o relatório após reiniciar. " + e.Message; }
             }
             if (warning != "") result += "\r\n" + warning;
             RecordResult(result);

@@ -15,7 +15,7 @@ internal static class LegacyCatalog
     }
     public static readonly string[] Services = Regex.Match(Read(Files[0]), "set \"SERVICES=([^\"]+)\"").Groups[1].Value.Split(' ');
     public static readonly LegacyItem[] Items = Load();
-    public static LegacyItem? Find(Setting s) => Items.FirstOrDefault(x => x.Setting == s);
+    public static LegacyItem? Find(Setting s) => s==Delivery.Policy.Setting ? Delivery.Policy : Items.FirstOrDefault(x => x.Setting == s);
     public static bool Valid(Setting s, Value v)
     {
         if (Find(s) == null || v.Type != s.Target.Type) return false;

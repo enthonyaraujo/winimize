@@ -2,6 +2,8 @@
 
 ## Primeiros passos
 
+O painel exige permissão de administrador. Ao abrir o executável, o próprio Winimize solicita a elevação pelo Windows, sem configurar a aba Compatibilidade. Se cancelar, o painel permanece fechado. Se você informar as credenciais de outra conta, o painel usará o perfil, as preferências e o histórico dessa conta. A coleta automática de relatório após o logon continua sem pedir elevação.
+
 1. Abra **Winimize.exe** normalmente. A tela **Início** mostra os dados do computador. Use o botão no topo do menu para recolher ou expandir os rótulos. Em **Aparência**, escolha **Windows** para acompanhar o modo claro ou escuro dos aplicativos do sistema. Para manter um tema fixo, escolha **Grafite** (padrão), **Preto** ou **Claro**. O aplicativo lembra o tema.
 2. Abra **Otimização** pelo menu ou pelo cartão em **Início**. Escolha **Conservador**, **Personalizado** ou **Máximo**. A lista mostra o que vai mudar, o que será mantido e o que já está configurado. No tipo Personalizado, marque o que quer desativar ou limitar. **Ver detalhes** explica os efeitos. Trocar a seleção na tela não grava nada.
 3. Feche os demais programas e clique uma vez em **Aplicar otimização**. Se houver mudanças, a medição procura dez amostras estáveis por até vinte segundos, seguida da consulta local de serviços e proteções. Os ajustes ficam salvos para a conta atual ao fechar o executável e após reiniciar. Alguns só entram em vigor no próximo logon. Se tudo já estiver configurado, o aplicativo salva apenas a escolha e preserva qualquer medição pendente. Reinicie quando for conveniente e entre na mesma conta para concluir uma comparação agendada.
@@ -46,6 +48,15 @@ Depois de exibir a janela, o aplicativo consulta o hardware, a capacidade e o es
 | Máximo | Mantém os ajustes de Edge, Widgets, aparência e segundo plano e inclui as 47 políticas, 19 configurações de jogos e 21 serviços do catálogo. Widgets já faz parte dos ajustes da conta e aparece uma única vez. |
 
 **Antes de aplicar o Máximo**, confira **Ver detalhes**. O tipo pode atrasar correções do Windows e da Store, reduzir o isolamento de serviços, interromper recursos de acessibilidade e afetar o controle parental. A lista distingue mudanças na conta e no PC, valores existentes e restrições. O Winimize altera o tipo de início dos serviços sem encerrar os processos em execução.
+
+Quando o Windows protege um serviço em execução, a prévia indica **Protegido** e mantém o tipo de início. Uma restauração impedida por proteção continua sinalizada.
+
+#### DoSvc no Máximo
+
+1. Confira as linhas **Desativar DoSvc** e **DoSvc · desativar compartilhamento P2P**. O Winimize consulta o estado do serviço antes de aplicar. Para um DoSvc protegido, só tenta desativar o início se o serviço estiver parado e o Windows permitir. Não força a parada nem modifica a proteção. A desativação pode prejudicar downloads do Windows Update e da Store.
+2. Se o serviço protegido está em execução, a prévia oferece a [política de download da Microsoft](https://learn.microsoft.com/pt-br/windows/client-management/mdm/policy-csp-deliveryoptimization#dodownloadmode) em modo HTTP, sem compartilhamento entre computadores. O DoSvc pode continuar rodando. O Winimize preserva uma política anterior e mostra eventuais restrições. Se houver acesso negado ao tentar desativar o serviço, a alternativa requer nova revisão. A tentativa de mudar o início só volta a ser oferecida após reiniciar.
+3. Após uma mudança confirmada, reinicie e entre na mesma conta. Em **Relatório**, confira o tipo de início, o estado do serviço e a política, quando aplicável. A desativação só é confirmada com início desativado e serviço parado. A verificação é somente de leitura, sem repetir a otimização. Se o serviço tiver parado, abra **Otimização → Máximo** para conferir se uma nova tentativa está disponível.
+4. **Restaurar** ou aplicar outro tipo recupera os valores anteriores gravados pelo Máximo e agenda uma conferência após reiniciar. Para desfazer apenas o DoSvc ou a política P2P, abra **Scripts originais e políticas → PC como admin → Restaurar itens**. Se fechar a janela administrativa após a restauração enquanto houver um relatório pendente, escolha se deseja substituí-lo pela verificação.
 
 Quando há mudanças no PC, a janela administrativa confere a prévia e pede confirmação antes das gravações na conta. Cancelar essa etapa cancela a aplicação. Uma falha depois da confirmação pode resultar em aplicação parcial. Ao restaurar ou aplicar outro tipo, o aplicativo tenta desfazer apenas os ajustes adicionais que o Máximo gravou para esta conta. Alterações manuais anteriores e mudanças externas são preservadas.
 

@@ -19,13 +19,14 @@ internal sealed partial class MainForm
         var list = Grid(true,210,325,("Ajuste",269),("Módulo",85),("Alcance",82),("Atual",88),("Estado",157),("Efeito",185));
         list.AccessibleName = "Ajustes dos scripts originais";
         var detail = Txt("Selecione uma linha para ver o efeito. As políticas são gravadas pelo Registro.",26,541,896,56,10,Soft);
-        var values = new LegacyValues(adminView);
+        var values = new LegacyValues(adminView,smartDelivery:legacyRestore);
         History saved;
         bool broken = false;
         try { saved = values.Load(); }
         catch (Exception ex) { broken = true; saved = new(); detail.Text = ex.Message; detail.ForeColor = Alert; }
         var engine = new Planner(values,saved,values.Save);
-        var entries = LegacyCatalog.Items.Where(x => !adminView || x.Machine)
+        var catalog = legacyRestore ? LegacyCatalog.Items.Append(Delivery.Policy) : LegacyCatalog.Items;
+        var entries = catalog.Where(x => !adminView || x.Machine)
             .Where(x => !legacyRestore || saved.Changes.ContainsKey(x.Setting.Id))
             .OrderBy(x => x.Module).ThenBy(x => x.Machine).ThenBy(x => x.Advanced).ToArray();
         Preview Plan(IEnumerable<Setting> items) => engine.Plan(items,items.Select(s=>s.Id).ToHashSet(),legacyRestore);
@@ -41,6 +42,7 @@ internal sealed partial class MainForm
                 {
                     ActionKind.Apply => item.Advanced ? "Avançado" : "Disponível",
                     ActionKind.Restore => "Restaurar",
+                    ActionKind.Protected => "Protegido",
                     ActionKind.Already => saved.Changes.ContainsKey(s.Id) ? "Aplicado" : "Já configurado",
                     _ => "Preservado"
                 };
@@ -54,9 +56,11 @@ internal sealed partial class MainForm
                 } : now?.Data ?? "Ausente";
                 if (item.Module == "Serviços" && now == null) { enabled = false; state = "Indisponível"; }
                 if (item.Machine != adminView && now == s.Target) state = "Já configurado";
+                else if (item.Machine != adminView && now != null && pc.Protected(s)) state = "Protegido";
             }
             catch { current = "—"; state = "Indisponível"; enabled = false; }
-            string reason = decision?.Reason is {Length:>0} why ? why + ". " : "";
+            string reason = state=="Protegido" ? Planner.ProtectionReason+" " :
+                decision?.Reason is {Length:>0} why ? why + ". " : "";
             var row = new ListViewItem([s.Title,item.Module,item.Machine?"PC":"Conta",current,state,s.Impact])
             {
                 Tag = item, UseItemStyleForSubItems = false,

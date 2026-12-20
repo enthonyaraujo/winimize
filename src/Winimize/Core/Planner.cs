@@ -5,14 +5,16 @@ internal record Value(string Type, string Data)
     public static Value Dword(int number) => new("DWord", number.ToString());
 }
 internal record Setting(string Id, string Title, string Path, string Name, Value Target, string Impact, bool Separate = false);
-internal record Entry(Value? Before, Value Applied, bool Pending = false, Guid Operation = default, bool Restoring = false, Guid MaximumId = default);
+internal record Entry(Value? Before, Value Applied, bool Pending = false, Guid Operation = default, bool Restoring = false, Guid MaximumId = default,
+    DateTime? DeliveryDeniedUtc = null);
 internal record Change(Setting Item, Value? From, Value? To, bool Restore);
-internal enum ActionKind { Keep, Apply, Restore, Already, Enforced, Skipped }
+internal enum ActionKind { Keep, Apply, Restore, Already, Enforced, Skipped, Protected }
 internal record Decision(Setting Item, ActionKind Kind, string Reason);
 internal record Preview(List<Change> Changes, List<string> Notes)
 {
     public Dictionary<string, Decision> Decisions { get; } = new();
     public bool Partial => Decisions.Values.Any(x => x.Kind == ActionKind.Skipped);
+    public int ProtectedCount => Decisions.Values.Count(d=>d.Kind==ActionKind.Protected);
     public bool HasWrites => Changes.Any(c => c.From != c.To);
     public void Include(Preview other)
     {
@@ -29,7 +31,7 @@ internal record Preview(List<Change> Changes, List<string> Notes)
     public void Record(Setting item, ActionKind kind, string reason = "")
     {
         Decisions[item.Id] = new(item, kind, reason);
-        if (kind is ActionKind.Already or ActionKind.Enforced or ActionKind.Skipped)
+        if (kind is ActionKind.Already or ActionKind.Enforced or ActionKind.Skipped or ActionKind.Protected)
         {
             string note = item.Title + " · " + reason;
             if (!Notes.Contains(note)) Notes.Add(note);
@@ -45,11 +47,15 @@ internal interface IValues
     void Put(Setting item, Value? value);
     string? Block(Setting item);
     bool Enforced(Setting item) => false;
+    bool Protected(Setting item) => false;
 }
 internal sealed class Planner(IValues source, History history, Action<History> save)
 {
-    static string Error(Exception ex) => ex is UnauthorizedAccessException or System.Security.SecurityException ?
-        "O Windows negou acesso a essa preferência. Confira a política do computador." : ex.Message;
+    internal const string ProtectionReason = "Protegido pelo Windows. Tipo de início mantido.";
+    internal static bool Denied(Exception ex) => ex is UnauthorizedAccessException or System.Security.SecurityException
+        or System.ComponentModel.Win32Exception { NativeErrorCode: 5 };
+    static string Error(Exception ex) => Denied(ex) ? "Acesso negado pelo Windows." :
+        string.IsNullOrWhiteSpace(ex.Message) ? "O Windows não confirmou a operação." : ex.Message;
     internal static bool Compatible(Setting item, Value? value)
     {
         if (value == null) return true;
@@ -98,6 +104,17 @@ internal sealed class Planner(IValues source, History history, Action<History> s
                     continue;
                 }
                 if (untouched && !wanted) { ChangeTo(now, now, true); continue; }
+                if (untouched && wanted && item.Id==Delivery.ServiceId && Delivery.RefusedThisBoot(old!.DeliveryDeniedUtc))
+                {
+                    Note(ActionKind.Protected,"Acesso negado pelo Windows. Nova tentativa disponível após reiniciar.");
+                    continue;
+                }
+                if (now!=null && (now!=item.Target || !wanted) && source.Protected(item))
+                {
+                    // A protected target is ineligible. A genuine restoration conflict must stay visible.
+                    Note(wanted && (old==null || untouched) ? ActionKind.Protected : ActionKind.Skipped, ProtectionReason);
+                    continue;
+                }
                 if (source.Block(item) is string why) { Note(ActionKind.Skipped, why); continue; }
                 if (old != null && !untouched && now != old.Applied)
                 {
@@ -122,7 +139,7 @@ internal sealed class Planner(IValues source, History history, Action<History> s
         }
         return result;
     }
-    public List<string> Apply(Preview plan, Choice? choice = null, Guid maximumId = default)
+    public List<string> Apply(Preview plan, Choice? choice = null, Guid maximumId = default, Action<Exception>? onFailure = null)
     {
         List<string> log = [];
         var operation = Guid.NewGuid();
@@ -139,6 +156,7 @@ internal sealed class Planner(IValues source, History history, Action<History> s
                         history.Changes.Remove(item.Id);
                     continue;
                 }
+                if (change.From!=change.To && source.Protected(item)) throw new IOException(ProtectionReason);
                 if (source.Enforced(item) || source.Block(item) != null)
                     throw new InvalidOperationException("A disponibilidade do ajuste mudou desde a revisão");
                 if (change.From == change.To)
@@ -168,7 +186,14 @@ internal sealed class Planner(IValues source, History history, Action<History> s
                 save(history);
                 log.Add("OK · " + (change.Restore ? "Restaurado · " : "") + item.Title);
             }
-            catch (Exception e) { log.Add("Falha · " + item.Title + " · " + Error(e)); }
+            catch (Exception e)
+            {
+                if (item.Id==Delivery.ServiceId && !change.Restore && Denied(e) &&
+                    history.Changes.GetValueOrDefault(item.Id) is { Pending:true } pending && pending.Operation==operation)
+                    history.Changes[item.Id]=pending with { DeliveryDeniedUtc=DateTime.UtcNow };
+                onFailure?.Invoke(e);
+                log.Add("Falha · " + item.Title + " · " + Error(e));
+            }
         }
         if (choice != null) history.Remember(choice, plan.Partial || log.Any(s => s.StartsWith("Falha")));
         save(history);

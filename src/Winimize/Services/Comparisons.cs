@@ -47,6 +47,7 @@ internal static partial class Reports
         var after = await Meter.Sample();
         if (!CanRepeat(row)) throw new InvalidOperationException("O estado mudou durante a medição.");
         var result = Compare(row.Source!, after);
+        if (row.Source!.DeliveryCheck is { } delivery) result = Delivery.Verify(delivery)+"\r\n\r\n"+result;
         try { result += "\r\n\r\n" + await Verify(row.Source!); }
         catch { result += "\r\nVerificação de estado incompleta."; }
         return result;
@@ -68,6 +69,7 @@ internal static partial class Reports
         LegacyValues? pc = null, user = null;
         foreach (var id in ids)
         {
+            if (request.DeliveryCheck!=null && (id==Delivery.Service.Id || id==Delivery.Policy.Setting.Id)) continue;
             if (id.StartsWith("legacy.") && Maximum.Extras.FirstOrDefault(row=>row.Setting.Id==id) is { } legacy)
             {
                 try

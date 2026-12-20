@@ -1,5 +1,13 @@
 # Histórico do Winimize
 
+## 1.3.1
+
+- O painel solicita permissão de administrador ao abrir. Cancelar encerra a abertura. O relatório automático após o logon continua sem solicitar elevação.
+- O modo **Máximo** confere a proteção e o estado do DoSvc. Se estiver protegido, só tenta desativar o início quando o serviço está parado e o Windows permite. O Winimize não força a parada nem remove a proteção.
+- Para o DoSvc protegido em execução, a prévia oferece desligar o compartilhamento P2P. Essa política mantém o serviço disponível para downloads HTTP.
+- O relatório após reiniciar distingue o tipo de início, o estado do serviço e a política de compartilhamento. A restauração recupera as configurações registradas pelo Winimize.
+- A prévia identifica serviços protegidos. O resultado deixa de exibir duas falhas para a mesma recusa de acesso.
+
 ## 1.3.0
 
 ### Novidades

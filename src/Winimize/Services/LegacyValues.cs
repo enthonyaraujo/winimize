@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Winimize;
 
-internal sealed class LegacyValues(bool machine) : IValues
+internal sealed class LegacyValues(bool machine,bool smartDelivery=false) : IValues
 {
     const string Journal = @"SOFTWARE\Winimize\Legacy";
     RegistryKey Root => machine ? Registry.LocalMachine : Registry.CurrentUser;
@@ -35,10 +35,25 @@ internal sealed class LegacyValues(bool machine) : IValues
             throw new InvalidDataException("Histórico dos scripts inválido.");
         foreach (var (id, record) in h.Changes)
         {
-            var row = LegacyCatalog.Items.SingleOrDefault(x => x.Machine == machine && x.Setting.Id == id);
+            var row = LegacyCatalog.Items.Append(Delivery.Policy).SingleOrDefault(x => x.Machine == machine && x.Setting.Id == id);
             if (row == null || record == null || record.Applied != row.Setting.Target ||
                 record.Before != null && (row.Policy || !LegacyCatalog.Valid(row.Setting, record.Before)))
                 throw new InvalidDataException("Cópia inválida. Nenhuma configuração será alterada.");
+        }
+        // Ignore an interrupted, unchanged attempt from older builds. Do not write on read.
+        foreach (var row in LegacyCatalog.Items.Where(x=>x.Machine==machine && x.Module=="Serviços"))
+        {
+            var s = row.Setting;
+            if (h.Changes.GetValueOrDefault(s.Id) is not {Pending:true, Restoring:false, Before:not null} entry) continue;
+            if (s.Id==Delivery.ServiceId && Delivery.RefusedThisBoot(entry.DeliveryDeniedUtc)) continue;
+            try
+            {
+                if (Get(s)==entry.Before && Protected(s)) h.Changes.Remove(s.Id);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                // An inconclusive check must preserve the backup.
+            }
         }
         return h;
     }
@@ -69,6 +84,7 @@ internal sealed class LegacyValues(bool machine) : IValues
         if (row.Policy && current != null && current != s.Target) return "Política existente preservada";
         return null;
     }
+    public bool Protected(Setting s) => machine && LegacyCatalog.Find(s)?.Module=="Serviços" && LegacyServices.IsProtected(s,smartDelivery);
     public string? Block(Setting s)
     {
         var why = Restriction(s,machine,managed,Get(s));
@@ -99,7 +115,7 @@ internal sealed class LegacyValues(bool machine) : IValues
         if (LegacyCatalog.Find(s)?.Module == "Serviços")
         {
             if (value == null) throw new InvalidDataException("Modo de inicialização ausente.");
-            if (LegacyServices.Inspect(s,value,entry.Restoring ? entry.Applied : entry.Before) is string reason)
+            if (LegacyServices.Inspect(s,value,entry.Restoring ? entry.Applied : entry.Before,smartDelivery) is string reason)
                 throw new IOException(reason);
             return;
         }

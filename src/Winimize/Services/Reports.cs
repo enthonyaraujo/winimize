@@ -5,7 +5,8 @@ using System.Security.Principal;
 
 namespace Winimize;
 
-internal record Pending(string Id, Reading Before, string Plan, bool WinimizeTask = false, string[]? VerifyIds = null, string? Account = null);
+internal record Pending(string Id, Reading Before, string Plan, bool WinimizeTask = false, string[]? VerifyIds = null,
+    string? Account = null, DeliveryCheck? DeliveryCheck = null, bool VerifyOnly = false);
 internal static partial class Reports
 {
     const string WaitFile = "aguardando.json", LastFile = "relatorio.json";
@@ -59,11 +60,15 @@ internal static partial class Reports
         cleanup.Environment["WINOPT_COPY"] = path;
         Process.Start(cleanup)?.Dispose();
     }
-    public static void Schedule(Reading before, string title, string[]? ids = null)
+    public static void Schedule(Reading? before, string title, string[]? ids = null,DeliveryCheck? delivery = null)
     {
         using var guard = Lock();
+        if (before==null && delivery==null) throw new ArgumentException("Medição ou verificação necessária.");
+        if (Waiting is {DeliveryCheck:not null} prior && !Rebooted(prior))
+            delivery = Delivery.Merge(prior.DeliveryCheck,delivery);
         CancelLocked();
-        var item = new Pending(Guid.NewGuid().ToString("N"), before, title, true, ids, WindowsIdentity.GetCurrent().User!.Value);
+        var item = new Pending(Guid.NewGuid().ToString("N"), before ?? new Reading(DateTime.Now,null,0,0,0),
+            title,true,ids,WindowsIdentity.GetCurrent().User!.Value,delivery,before==null);
         Local.Save(WaitFile, item);
         try
         {
@@ -71,7 +76,8 @@ internal static partial class Reports
             File.Copy(Environment.ProcessPath!, path);
             dynamic service = Root(), task = service.NewTask(0);
             var sid = WindowsIdentity.GetCurrent().User!.Value;
-            task.RegistrationInfo.Description = "Comparar consumo após a reinicialização e remover a tarefa temporária.";
+            task.RegistrationInfo.Description = item.VerifyOnly ? "Conferir o DoSvc após reiniciar e remover a tarefa temporária." :
+                "Comparar consumo após a reinicialização e remover a tarefa temporária.";
             task.Principal.UserId = sid;
             task.Principal.LogonType = 3;
             task.Principal.RunLevel = 0;
@@ -96,14 +102,26 @@ internal static partial class Reports
         var p = Waiting;
         if (p == null || p.Id != id || !Guid.TryParseExact(id,"N",out _) || !Rebooted(p)) return null;
         if (p.Account != null && p.Account != WindowsIdentity.GetCurrent().User!.Value) return null;
-        var after = await Meter.Sample(interactive).ConfigureAwait(false);
-        var result = Compare(p, after);
-        try { result += "\r\n\r\n" + await Verify(p).ConfigureAwait(false); }
-        catch { result += "\r\nVerificação pós-logon incompleta. Consulte o estado atual."; }
+        string delivery = p.DeliveryCheck==null ? "" : Delivery.Verify(p.DeliveryCheck)+"\r\n\r\n";
+        Reading? after = null;
+        if (!p.VerifyOnly)
+        {
+            try { after = await Meter.Sample(interactive).ConfigureAwait(false); }
+            catch when (p.DeliveryCheck!=null) { delivery += "Medição de desempenho indisponível.\r\n"; }
+        }
+        var result = delivery + (after==null ? p.Plan : Compare(p,after));
+        if (!p.VerifyOnly)
+        {
+            try { result += "\r\n\r\n" + await Verify(p).ConfigureAwait(false); }
+            catch { result += "\r\nVerificação pós-logon incompleta. Consulte o estado atual."; }
+        }
         using var guard = Lock();
         if (Waiting?.Id != id) return null;
-        try { Local.Save(Archive, History.Prepend(new Comparison(after.Time, p.Before, after, result, p)).Take(10).ToArray()); }
-        catch { result += "\r\nNão foi possível arquivar a comparação."; }
+        if (after!=null)
+        {
+            try { Local.Save(Archive, History.Prepend(new Comparison(after.Time, p.Before, after, result, p)).Take(10).ToArray()); }
+            catch { result += "\r\nNão foi possível arquivar a comparação."; }
+        }
         Local.Save(LastFile, result);
         CancelLocked();
         return result;

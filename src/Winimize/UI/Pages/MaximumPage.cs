@@ -13,14 +13,16 @@ internal sealed partial class MainForm
         var pc = Maximum.Scope(true,enable,owner,out _);
         if (owner==Guid.Empty || pc.Changes.Count==0 || Maximum.Signature(pc)!=signature) return 3;
         using var dialog = BuildDialog("Máximo · todas as contas",
-            (enable ? MaximumRisk : MaximumUndo) + "\r\n\r\nConfira as mudanças do computador. Cancelar mantém os ajustes da conta intactos.\r\n\r\n" +
+            Delivery.Notice(pc) + (enable ? MaximumRisk : MaximumUndo) + "\r\n\r\nConfira as mudanças do computador. Cancelar mantém os ajustes da conta intactos.\r\n\r\n" +
             Maximum.Details(pc.Filter(s=>pc.Changes.Any(c=>c.Item==s))),enable?"Aplicar no PC":"Restaurar");
         dialog.StartPosition = FormStartPosition.CenterScreen;
         if (dialog.ShowDialog()!=DialogResult.OK) return 2;
         var fresh = Maximum.Scope(true,enable,owner,out var writer);
         if (writer==null || Maximum.Signature(fresh)!=signature) return 3;
-        var log = writer.Apply(fresh,maximumId:owner);
-        if (!log.Any(x=>x.StartsWith("Falha"))) return 0;
+        var failures = new List<Exception>();
+        var log = writer.Apply(fresh,maximumId:owner,onFailure:failures.Add);
+        if (failures.Count==0) return 0;
+        if (failures.All(Planner.Denied)) return Maximum.AccessDenied;
         MessageBox.Show(string.Join("\r\n",log.Where(x=>x.StartsWith("Falha"))),"Máximo · falhas no computador",
             MessageBoxButtons.OK,MessageBoxIcon.Warning);
         return 4;
@@ -67,14 +69,7 @@ internal sealed partial class MainForm
                 return null;
             }
             var after = Maximum.Scope(true,enable,history.MaximumId,out _);
-            foreach (var c in pc.Changes)
-            {
-                var d = after.Decisions.GetValueOrDefault(c.Item.Id);
-                bool confirmed = c.Restore ? d == null : d?.Kind == ActionKind.Already;
-                log.Add((confirmed ? "OK · PC · " : "Falha · PC · ") + c.Item.Title +
-                    (confirmed ? "" : " · " + (d?.Reason ?? "gravação não confirmada")));
-            }
-            if (result!=0) log.Add("Falha · o administrador não confirmou todas as alterações do computador.");
+            log.AddRange(Maximum.MachineResults(pc,after,result));
         }
         if (account.Changes.Count>0)
         {

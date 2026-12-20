@@ -33,12 +33,15 @@ internal sealed partial class MainForm
             if (save.ShowDialog(this) == DialogResult.OK) File.WriteAllText(save.FileName, Reports.Export(comparisons));
         }).Enabled = comparisons.Length > 0;
         Btn("Atualizar", 805, 125, 117, Render, symbol: Symbols.Refresh);
-        status.Text = waiting == null ? "Comparação de desempenho" : "Medição pendente";
+        status.Text = waiting == null ? "Comparação de desempenho" :
+            waiting.DeliveryCheck!=null ? "Verificação do DoSvc pendente" : "Medição pendente";
         using var p = Process.GetCurrentProcess();
         OptionRow(177, Symbols.Clock, waiting == null ? "Nenhuma medição pendente" : "Aguardando reinicialização",
-            waiting == null ? "Ao aplicar ajustes, o Winimize pode comparar o consumo antes e depois de reiniciar." : $"Medição de {waiting.Before.Time:g}. Reinicie o computador e entre na mesma conta.");
+            waiting == null ? "Ao aplicar ajustes, o Winimize pode comparar o consumo antes e depois de reiniciar." :
+            waiting.DeliveryCheck!=null ? "Após reiniciar, entre nesta conta para conferir o DoSvc. A verificação não altera o serviço." :
+            $"Medição de {waiting.Before.Time:g}. Reinicie o computador e entre na mesma conta.");
         OptionRow(248, Symbols.Chart, "Memória do Winimize", $"{p.WorkingSet64 / 1048576d:0.#} MiB de RAM residente ao abrir esta página.");
-        Txt("Última comparação", 26, 330, 840, 34, 12, Ink, true);
+        Txt("Último relatório", 26, 330, 840, 34, 12, Ink, true);
         string report;
         try { report = Reports.Last; }
         catch { report = "Não foi possível ler o último resultado. Confira o histórico."; }
@@ -65,7 +68,7 @@ internal sealed partial class MainForm
         if (waiting != null)
         {
             status.Width = S(322);
-            Btn("Cancelar medição", 535, 617, 179, () => { if (Review("Cancelar medição", "Excluir a tarefa e a medição pendente?", "Excluir")) { Reports.Cancel(); Render(); } });
+            Btn("Cancelar relatório", 535, 617, 179, () => { if (Review("Cancelar relatório", "Excluir a tarefa e as verificações pendentes?", "Excluir")) { Reports.Cancel(); Render(); } });
             if (Reports.Rebooted(waiting)) Btn("Concluir agora", 365, 617, 160, () => _ = Run("Medindo…", async () => { await Reports.Finish(waiting.Id, true); }));
         }
     }

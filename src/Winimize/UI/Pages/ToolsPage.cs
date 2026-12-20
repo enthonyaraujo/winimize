@@ -7,9 +7,27 @@ internal sealed partial class MainForm
     {
         try
         {
+            var previous = Maximum.Scope(true,false,history.MaximumId,out _);
             using var elevated = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, legacyTools ? "--manutencao" : "--politicas")
                 { UseShellExecute = true, Verb = "runas" });
-            if (elevated != null) await elevated.WaitForExitAsync();
+            if (elevated == null) return;
+            await elevated.WaitForExitAsync();
+            if (previous.Changes.Any(c=>Delivery.Relevant(c.Item) && c.From!=c.To))
+            {
+                var current = Maximum.Scope(true,false,history.MaximumId,out _);
+                var verification = Delivery.IndividualRestore(previous,current,new LegacyValues(true));
+                if (verification!=null)
+                {
+                    history.Incomplete = true;
+                    Backups.Save(history);
+                    if (Reports.Waiting==null || Review("Verificar restauração do DoSvc",
+                        "O ajuste foi restaurado. Agendar a verificação após reiniciar substitui o relatório pendente. Voltar mantém o relatório anterior.", "Agendar"))
+                    {
+                        Reports.Schedule(null,"Restauração individual do DoSvc.",delivery:verification);
+                        Review("Verificação agendada","Reinicie quando puder e entre na mesma conta para conferir a restauração.");
+                    }
+                }
+            }
         }
         catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { }
     });

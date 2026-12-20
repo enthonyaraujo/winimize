@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Testes")]
@@ -5,6 +7,30 @@ namespace Winimize;
 
 internal static class Program
 {
+    // The same portable executable also runs the non-elevated logon report.
+    // Only a normal interactive launch can request elevation.
+    internal static bool OpenPanel(string[] args, bool admin, Func<ProcessStartInfo, bool> launch)
+    {
+        if (args is not ([] or ["--painel"])) return false;
+        if (admin) return true;
+        if (args.Length != 0) throw new UnauthorizedAccessException("A abertura do painel exige permissão de administrador.");
+        var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Executável do Winimize indisponível.");
+        try
+        {
+            if (!launch(new ProcessStartInfo(exe, "--painel")
+            {
+                Verb = "runas",
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(exe)!
+            })) throw new InvalidOperationException("O Windows não iniciou o painel como administrador.");
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            // UAC was cancelled. Never fall back to a non-elevated panel.
+        }
+        return false;
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -12,6 +38,12 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         try
         {
+            bool panel = OpenPanel(args, Local.Admin, start =>
+            {
+                using var child = Process.Start(start);
+                return child != null;
+            });
+            if (args.Length == 0 && !panel) return;
             bool report = args is ["--relatorio", _];
             bool originals = args is ["--originais","0" or "1" or "2"];
             bool maximum = args is ["--maximo","aplicar" or "restaurar",_,_] && Guid.TryParseExact(args[2],"N",out _)
@@ -35,7 +67,7 @@ internal static class Program
                 collector.CollectAfterLogon(pending);
                 return;
             }
-            if (args.Length == 0 || apps || machine) Application.Run(new MainForm(apps ? args[1] : null, machine,
+            if (panel || apps || machine) Application.Run(new MainForm(apps ? args[1] : null, machine,
                 args is ["--manutencao"], originals ? int.Parse(args[1]) : null));
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "Winimize", MessageBoxButtons.OK, MessageBoxIcon.Warning); }

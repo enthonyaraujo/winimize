@@ -6,7 +6,7 @@ O Winimize é um aplicativo portátil para Windows x64. Acompanhe o uso de CPU e
 
 ## Como usar
 
-1. Abra **Winimize.exe**. A versão de avaliação é autossuficiente e ainda não tem assinatura de código. Para executar o aplicativo, basta o Windows com o Windows PowerShell disponível.
+1. Abra **Winimize.exe** e autorize a execução como administrador quando o Windows solicitar. O painel exige essa permissão desde a versão 1.3.1. O executável portátil requer Windows PowerShell e ainda não tem assinatura digital.
 2. Em **Otimização**, escolha **Conservador**, **Personalizado** ou **Máximo**. Confira as ações e os efeitos, depois clique em **Aplicar otimização**.
 3. Se uma comparação tiver sido agendada, reinicie o computador quando for conveniente e entre na mesma conta. Consulte o resultado em **Relatório**.
 

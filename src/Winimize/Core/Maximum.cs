@@ -20,17 +20,20 @@ internal static class Maximum
         if (!enable && owner==Guid.Empty) return new([],[]);
         try
         {
-            var registry = new LegacyValues(machine);
+            var registry = new LegacyValues(machine,smartDelivery:machine);
             var journal = registry.Load();
             var targets = Targets(machine,enable,owner,journal);
             writer = new Planner(registry,journal,registry.Save);
-            return writer.Plan(targets,targets.Select(x=>x.Id).ToHashSet(),!enable);
+            var plan = writer.Plan(targets,targets.Select(x=>x.Id).ToHashSet(),!enable);
+            if (machine) Delivery.AddPolicy(plan,writer,journal,enable,owner);
+            return plan;
         }
         catch (Exception ex)
         {
             var error = new Preview([],[]);
             foreach (var row in Extras.Where(x=>x.Machine==machine))
                 error.Record(row.Setting,ActionKind.Skipped,"Histórico indisponível · "+ex.Message);
+            if (machine) error.Record(Delivery.Policy.Setting,ActionKind.Skipped,"Histórico indisponível · "+ex.Message);
             return error;
         }
     }
@@ -38,11 +41,35 @@ internal static class Maximum
     public static string Signature(Preview plan) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(plan.Changes)));
 
+    internal const int AccessDenied = 6;
+    internal static List<string> MachineResults(Preview reviewed,Preview after,int exitCode)
+    {
+        var lines = new List<string>();
+        bool failed = false;
+        foreach (var change in reviewed.Changes)
+        {
+            var d = after.Decisions.GetValueOrDefault(change.Item.Id);
+            bool confirmed = change.Restore ? d==null : d?.Kind==ActionKind.Already;
+            if (confirmed)
+            {
+                lines.Add("OK · PC · "+change.Item.Title);
+                continue;
+            }
+            failed = true;
+            string reason = !string.IsNullOrWhiteSpace(d?.Reason) ? d.Reason :
+                exitCode==AccessDenied ? "Acesso negado pelo Windows." : "O valor esperado não foi confirmado após a gravação.";
+            lines.Add($"Falha · PC · {change.Item.Title} · {reason}");
+        }
+        if (exitCode!=0 && !failed)
+            lines.Add("Falha · os valores conferem, mas a etapa administrativa terminou com erro. Confira o histórico.");
+        return lines;
+    }
+
     public static IEnumerable<Decision> Ordered(Preview plan) =>
         plan.Decisions.Values.Where(d=>!Standard(d.Item)).OrderBy(d=>d.Kind switch
         {
             ActionKind.Apply or ActionKind.Restore => 0,
-            ActionKind.Skipped => 1,
+            ActionKind.Skipped or ActionKind.Protected => 1,
             _ => 2
         });
 

@@ -8,16 +8,165 @@ internal sealed class Fake : IValues
 {
     public Dictionary<string, Value?> Values = new();
     public string? Fail, Blocked;
+    public string? ProtectedId;
+    public string? DeniedId;
+    public bool Protected(Setting item) => item.Id==ProtectedId;
     public HashSet<string> Policies = [];
     public bool Enforced(Setting item) => Policies.Contains(item.Id);
     public int Writes;
     public Value? Get(Setting s) => Values.GetValueOrDefault(s.Id);
-    public void Put(Setting s, Value? v) { if (s.Id == Fail) throw new IOException(); Writes++; Values[s.Id] = v; }
+    public void Put(Setting s, Value? v) { if (s.Id == Fail) throw new IOException(); if (s.Id==DeniedId) throw new System.ComponentModel.Win32Exception(5); Writes++; Values[s.Id] = v; }
     public string? Block(Setting s) => s.Id == Blocked ? "Protegido" : null;
 }
 internal static class Test
 {
     static int failures;
+    static void TestPanelElevation()
+    {
+        ProcessStartInfo? request = null;
+        bool Capture(ProcessStartInfo start) { request = start; return true; }
+        bool Unexpected(ProcessStartInfo _) => throw new InvalidOperationException("Elevação inesperada.");
+        Check(!Winimize.Program.OpenPanel([],false,Capture) &&
+            request is {UseShellExecute:true, Verb:"runas", Arguments:"--painel"} &&
+            request.FileName==Environment.ProcessPath && request.WorkingDirectory==AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
+            "abertura normal pede elevação para o próprio executável antes de exibir o painel");
+        Check(Winimize.Program.OpenPanel([],true,Unexpected) && Winimize.Program.OpenPanel(["--painel"],true,Unexpected),
+            "painel elevado abre sem um segundo pedido");
+        Check(!Winimize.Program.OpenPanel([],false,_=>throw new System.ComponentModel.Win32Exception(1223)),
+            "cancelar o UAC encerra a abertura");
+        bool rejected = false;
+        try { Winimize.Program.OpenPanel(["--painel"],false,Unexpected); }
+        catch (UnauthorizedAccessException) { rejected = true; }
+        Check(rejected,"parâmetro do painel sem elevação não permite acesso nem causa ciclo");
+        Check(!Winimize.Program.OpenPanel(["--relatorio",Guid.NewGuid().ToString("N")],false,Unexpected) &&
+            !Winimize.Program.OpenPanel(["--politicas"],false,Unexpected) &&
+            !Winimize.Program.OpenPanel(["--painel","extra"],true,Unexpected),
+            "relatório, auxiliares e parâmetros inesperados não disparam o painel ou o UAC");
+    }
+    static void TestDelivery()
+    {
+        var service = Delivery.Service;
+        var policy = Delivery.Policy.Setting;
+        var owner = Guid.NewGuid();
+        Check(!LegacyServices.Preserve(true,true,true,1) && LegacyServices.Preserve(true,true,true,4) &&
+            LegacyServices.Preserve(true,true,true,3) && LegacyServices.Preserve(true,true,true,0) &&
+            LegacyServices.Preserve(false,true,true,1) && LegacyServices.Preserve(true,false,true,1),
+            "DoSvc protegido só admite tentativa quando parado no Máximo");
+        Check(Maximum.Machine(policy) && !Maximum.Standard(policy) &&
+            LegacyCatalog.Find(policy with { Path="outro" })==null,"política P2P restrita ao destino autorizado do PC");
+        var journal = new History();
+        var db = new Fake();
+        var engine = new Planner(db,journal,_=>{});
+        Preview Plan(bool enable=true)
+        {
+            var selected = enable || journal.Changes.GetValueOrDefault(service.Id)?.MaximumId==owner;
+            var result = engine.Plan(selected ? [service] : [],new HashSet<string>{service.Id},!enable);
+            Delivery.AddPolicy(result,engine,journal,enable,owner);
+            return result;
+        }
+        foreach (int original in new[]{2,3})
+        {
+            db.Values[service.Id]=Value.Dword(original);
+            var start = Plan();
+            Check(start.Changes.Single().Item==service && Delivery.Notice(start).Contains("desativar"),"tentativa normal do DoSvc · "+original);
+            engine.Apply(start,maximumId:owner);
+            var check = Delivery.ForVerification(start,Plan())!;
+            Check(check.ExpectedStart=="4" && Delivery.Describe(check,Value.Dword(4),1,null).Contains("Desativação confirmada") &&
+                !Delivery.Describe(check,Value.Dword(4),4,null).Contains("Desativação confirmada") &&
+                Delivery.Describe(check,Value.Dword(3),1,null).Contains("diverge"),"verificação exige início desativado e serviço parado");
+            var restore = Plan(false);
+            engine.Apply(restore,maximumId:owner);
+            var recovery = Delivery.ForVerification(restore,Plan(false))!;
+            Check(recovery.ExpectedStart==original.ToString() && db.Values[service.Id]==Value.Dword(original) &&
+                Delivery.Describe(recovery,Value.Dword(original),4,null).Contains("restaurado"),"recupera e verifica o início anterior do DoSvc");
+        }
+        db.ProtectedId=service.Id;
+        var fallback = Plan();
+        Check(fallback.ProtectedCount==1 && fallback.Changes.Single().Item==policy && Delivery.Notice(fallback).Contains("somente"),
+            "DoSvc protegido oferece só a política de compartilhamento");
+        engine.Apply(fallback,maximumId:owner);
+        var after = Plan();
+        var expected = Delivery.ForVerification(fallback,after)!;
+        Check(!after.HasWrites && expected is {CheckPolicy:true,ExpectedStart:null,RestorePolicy:false} && db.Values[service.Id]==Value.Dword(3) &&
+            db.Values[policy.Id]==Value.Dword(0) && !journal.Changes.ContainsKey(service.Id),"alternativa idempotente sem alterar o serviço");
+        Check(Delivery.Describe(expected,Value.Dword(3),4,Value.Dword(0)).Contains("sem P2P confirmada") &&
+            Delivery.Describe(expected,Value.Dword(3),1,null).Contains("diverge") &&
+            Delivery.Describe(expected,Value.Dword(3),1,Value.Dword(0)).Contains("nova tentativa"),
+            "relatório diferencia P2P, divergência e serviço parado");
+        var other = new Preview([],[]);
+        Delivery.AddPolicy(other,engine,journal,false,Guid.NewGuid());
+        Check(!other.HasWrites,"outra conta não recebe a restauração do P2P");
+        db.Values[policy.Id]=Value.Dword(1);
+        Check(Plan(false).Partial && !Plan(false).HasWrites,"mudança externa da política P2P preservada");
+        db.Values[policy.Id]=Value.Dword(0);
+        var undo = Plan(false);
+        engine.Apply(undo);
+        var recoveryCheck = Delivery.ForVerification(undo,Plan(false))!;
+        Check(Delivery.IndividualRestore(undo,Plan(false),db)==recoveryCheck &&
+            Delivery.IndividualRestore(undo,undo,db)==null,"restauração individual precisa de valor e histórico conferidos");
+        Check(Delivery.Merge(new("4",false,false),recoveryCheck)==new DeliveryCheck("4",true,true) &&
+            Delivery.Merge(expected,null)==expected && Delivery.Merge(expected,recoveryCheck)==recoveryCheck,
+            "verificações do tipo de início e da política são combinadas no mesmo boot");
+        Check(db.Values[policy.Id]==null && recoveryCheck.RestorePolicy &&
+            Delivery.Describe(recoveryCheck,Value.Dword(3),4,null).Contains("Restauração"),"restaura ausência da política e verifica após logon");
+        db.Values[policy.Id]=Value.Dword(0);
+        Check(!Plan().HasWrites && !Plan(false).HasWrites && journal.Changes.Count==0,"política anterior sem apropriação");
+        Check(LegacyValues.Restriction(policy,true,false,Value.Dword(1))!=null &&
+            LegacyValues.Restriction(policy,true,true,null)!=null && LegacyValues.Restriction(policy,false,false,null)!=null,
+            "alternativa não sobrescreve políticas divergentes ou gerenciadas nem altera HKCU");
+        db.Values[policy.Id]=null;
+        db.ProtectedId=null;
+        db.DeniedId=service.Id;
+        var refused = Plan();
+        engine.Apply(refused,maximumId:owner);
+        var next = Plan();
+        Check(Delivery.ForVerification(refused,next)==null && next.Changes.Single().Item==policy && db.Get(policy)==null &&
+            !Delivery.RefusedThisBoot(DateTime.UtcNow.AddMilliseconds(-Environment.TickCount64-5000)),
+            "acesso negado exige nova revisão para P2P e não agenda sucesso indevido");
+        var pending = new Pending("delivery",new Reading(DateTime.Now,null,0,0,0),"",DeliveryCheck:expected,VerifyOnly:true);
+        var decoded = System.Text.Json.JsonSerializer.Deserialize<Pending>(System.Text.Json.JsonSerializer.Serialize(pending))!;
+        Check(decoded.VerifyOnly && decoded.DeliveryCheck==expected && !Reports.Rebooted(decoded) &&
+            Reports.Rebooted(decoded with {Before=decoded.Before with {Time=DateTime.Now.AddMilliseconds(-Environment.TickCount64-5000)}}),
+            "verificação sem métricas persiste e aguarda nova inicialização");
+    }
+    static void TestProtectedService()
+    {
+        var service = LegacyCatalog.Items.Single(x=>x.Setting.Name=="DoSvc").Setting;
+        var original = Value.Dword(3);
+        var db = new Fake { ProtectedId=service.Id };
+        db.Values[service.Id]=original;
+        var journal = new History();
+        var engine = new Planner(db,journal,_=>{});
+        var desired = new HashSet<string>{service.Id};
+        Preview Plan() => engine.Plan([service],desired);
+        var protectedPlan = Plan();
+        Check(protectedPlan.ProtectedCount==1 && !protectedPlan.Partial && protectedPlan.Changes.Count==0 &&
+            Maximum.Details(protectedPlan).Contains(Planner.ProtectionReason),"serviço protegido visível sem pedir elevação ou tentar desativar");
+        journal.Changes[service.Id]=new(original,service.Target,Pending:true,MaximumId:Guid.NewGuid());
+        var retry = Plan();
+        engine.Apply(retry);
+        Check(!retry.Partial && retry.ProtectedCount==1 && retry.Changes.Count==0 && db.Writes==0 && db.Values[service.Id]==original,
+            "tentativa anterior com acesso negado não causa outra gravação");
+        db.Values[service.Id]=service.Target;
+        journal.Changes[service.Id]=new(original,service.Target);
+        Check(Plan().Decisions[service.Id].Kind==ActionKind.Already,"serviço já configurado continua identificado");
+        var undo = engine.Plan([service],new HashSet<string>(),true);
+        Check(undo.Partial && !undo.HasWrites,"restauração impedida por proteção continua sinalizada");
+        journal.Changes.Clear();
+        db.Values[service.Id]=original;
+        db.ProtectedId=null;
+        var eligible = Plan();
+        Check(eligible.HasWrites && eligible.ProtectedCount==0,"DoSvc continua disponível quando o Windows permite");
+        var denied = Maximum.MachineResults(eligible,eligible,Maximum.AccessDenied);
+        Check(denied.Count==1 && denied[0].Contains("DoSvc") && denied[0].Contains("Acesso negado"),"acesso negado gera uma única falha com motivo");
+        Check(Planner.Denied(new System.ComponentModel.Win32Exception(5)) && !Planner.Denied(new System.ComponentModel.Win32Exception(2)),
+            "distingue acesso negado de outros erros nativos");
+        var generic = Maximum.MachineResults(eligible,eligible,4);
+        Check(generic.Count==1 && generic[0].Contains("valor esperado"),"motivo vazio recebe explicação sem duplicar a falha");
+        db.ProtectedId=service.Id;
+        Check(engine.Apply(eligible).Single().Contains(Planner.ProtectionReason) && db.Writes==0 && journal.Changes.Count==0,
+            "proteção detectada após a prévia impede gravação");
+    }
     static void TestMaximum()
     {
         var owner = Guid.NewGuid();
@@ -148,6 +297,9 @@ internal static class Test
         Application.EnableVisualStyles();
         TestOriginals();
         TestMaximum();
+        TestProtectedService();
+        TestDelivery();
+        TestPanelElevation();
         var db = new Fake();
         var h = new History();
         var planner = new Planner(db, h, _ => { });
@@ -555,8 +707,15 @@ internal static class Test
             if (name == "maximo")
             {
                 var grid = content.Controls.OfType<OptionList>().Single();
+                var delivery = grid.Items.Cast<ListViewItem>().Single(r=>r.Tag is LegacyItem x && x.Setting.Name=="DoSvc");
+                Console.WriteLine("DoSvc na prévia · "+delivery.SubItems[1].Text+" · "+delivery.SubItems[2].Text);
+                if (Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DoSvc","LaunchProtected",null) is 2 &&
+                    Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DoSvc","Start",null) is 3 &&
+                    LegacyServices.DeliveryState()!=1)
+                    Check(delivery.SubItems[1].Text=="Protegido" && delivery.SubItems[2].Text==Planner.ProtectionReason,
+                        "DoSvc protegido em início manual é preservado na prévia real");
                 var choice = (Choice)typeof(MainForm).GetMethod("CurrentChoice",flags)!.Invoke(f,[false])!;
-                Check(grid.Items.Cast<ListViewItem>().Count(row=>row.Tag is LegacyItem)==86 &&
+                Check(grid.Items.Cast<ListViewItem>().Count(row=>row.Tag is LegacyItem x && x!=Delivery.Policy)==86 &&
                     choice.Selected.Contains("widgets") && Maximum.Extras.All(x=>choice.Selected.Contains(x.Setting.Id)),
                     "tela e escolha do Máximo incluem os 87 itens dos scripts");
                 Check(content.Controls.OfType<Label>().Any(label=>label.Text.Contains("87 ajustes")),

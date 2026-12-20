@@ -1,0 +1,46 @@
+# Desenvolvimento
+
+Use Windows x64 e o SDK .NET 10. Abra [Winimize.slnx](../Winimize.slnx) no Visual Studio ou execute os comandos a partir da raiz do repositório.
+
+## Onde alterar o código
+
+| Pasta em [src/Winimize](../src/Winimize/) | Responsabilidade |
+| --- | --- |
+| [Core](../src/Winimize/Core/) | Regras de otimização, histórico, restauração e catálogo de aplicativos |
+| [Services](../src/Winimize/Services/) | Registro do Windows, armazenamento local, métricas, relatórios e execução de scripts |
+| [Drivers](../src/Winimize/Drivers/) | Correspondência de dispositivos e consultas aos fabricantes |
+| [UI](../src/Winimize/UI/) | Janela principal e navegação, com uma tela por arquivo em `Pages/` e controles compartilhados em `Controls/` |
+| [Scripts](../src/Winimize/Scripts/) | Scripts PowerShell incorporados ao executável |
+| [Assets](../src/Winimize/Assets/) | Fonte vetorial do ícone e arquivos ICO e PNG |
+
+O projeto incorpora somente os arquivos `Scripts/*.ps1`. O leitor em `Services/Scripts.cs` localiza cada recurso pelo nome `Winimize.Scripts.<nome>.ps1`. O conteúdo de `legacy/` fica fora do projeto.
+
+## Compilar e testar
+
+```powershell
+dotnet build Winimize.slnx -c Release
+dotnet run --project tests -c Release
+dotnet run --project tests -c Release -- --ui --local
+dotnet run --project tests -c Release -- --measure
+```
+
+O projeto de testes é um executável. O comando sem parâmetros usa um Registro simulado. `--ui` gera capturas em `artifacts/`, `--local` testa consultas de leitura e `--measure` mede a janela fora da tela. Os resultados de CPU e RAM incluem o processo de teste. Os testes não aplicam otimizações nem desinstalam produtos.
+
+Para testar consultas externas aos fabricantes, use os comandos opcionais abaixo.
+
+```powershell
+dotnet run --project tests -c Release -- --lenovo
+dotnet run --project tests -c Release -- --drivers
+```
+
+A opção `--lenovo` consulta um catálogo de exemplo. A opção `--drivers` consulta os fabricantes do equipamento local e catálogos de exemplo da Dell, HP, ASUS e AMD.
+
+## Publicar localmente
+
+Se alterar `Assets/Marca.xaml`, execute `.\tools\BuildIcon.ps1` para regenerar o ICO e o PNG. Os arquivos gerados acompanham o código e dispensam essa etapa nas compilações de rotina.
+
+Feche o Winimize e execute `.\tools\Publish.ps1`. O script compila a solução em Release, executa os testes básicos e atualiza `dist/Winimize.exe`. O Git ignora `dist/`, `artifacts/`, `bin/` e `obj/`. A captura em `docs/screenshots/` é uma cópia revisada para o README. Revise as imagens de teste antes de publicá-las, pois algumas telas podem exibir dados da máquina.
+
+## Limites da validação
+
+**Validação pendente em máquinas virtuais descartáveis de Windows 10 e 11** — testar aplicação e restauração após logon, medição após reinicialização, cancelamento da tarefa, desinstalação em duas contas existentes e uma nova, verificação dos oito aplicativos preservados e manutenção do acesso de cada usuário. Não há garantia de redução de consumo ou de ausência de impactos.

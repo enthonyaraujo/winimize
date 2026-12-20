@@ -1,0 +1,38 @@
+<DrawingGroup xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+  <GeometryDrawing Geometry="M 13,59 Q 7,59 9,66 L 47,198 Q 49,206 57,206 H 88 L 98,187 L 60,65 Q 58,59 51,59 Z">
+    <GeometryDrawing.Brush>
+      <LinearGradientBrush StartPoint="0.3,0" EndPoint="0.65,0.95">
+        <GradientStop Color="#47CFFF" Offset="0"/>
+        <GradientStop Color="#2475F6" Offset="0.54"/>
+        <GradientStop Color="#1637B9" Offset="1"/>
+      </LinearGradientBrush>
+    </GeometryDrawing.Brush>
+  </GeometryDrawing>
+  <GeometryDrawing Geometry="M 47,198 Q 50,204 56,193 L 106,81 Q 109,74 116,74 H 147 L 155,89 L 96,200 Q 93,206 86,206 H 57 Q 49,206 47,198 Z">
+    <GeometryDrawing.Brush>
+      <LinearGradientBrush StartPoint="0.85,0" EndPoint="0.15,1">
+        <GradientStop Color="#154FC9" Offset="0"/>
+        <GradientStop Color="#209BFF" Offset="0.55"/>
+        <GradientStop Color="#47CFFF" Offset="1"/>
+      </LinearGradientBrush>
+    </GeometryDrawing.Brush>
+  </GeometryDrawing>
+  <GeometryDrawing Geometry="M 106,81 Q 111,72 115,86 L 146,199 Q 148,206 156,206 H 186 L 195,181 L 154,80 Q 152,74 145,74 H 116 Q 109,74 106,81 Z">
+    <GeometryDrawing.Brush>
+      <LinearGradientBrush StartPoint="0.18,0" EndPoint="0.65,1">
+        <GradientStop Color="#74EEFF" Offset="0"/>
+        <GradientStop Color="#16BDF9" Offset="0.5"/>
+        <GradientStop Color="#085FC6" Offset="1"/>
+      </LinearGradientBrush>
+    </GeometryDrawing.Brush>
+  </GeometryDrawing>
+  <GeometryDrawing Geometry="M 146,199 Q 150,206 155,192 L 201,47 Q 203,40 210,40 H 244 Q 251,40 248,48 L 194,199 Q 191,206 184,206 H 156 Q 148,206 146,199 Z">
+    <GeometryDrawing.Brush>
+      <LinearGradientBrush StartPoint="0.8,0" EndPoint="0.2,1">
+        <GradientStop Color="#55F2BF" Offset="0"/>
+        <GradientStop Color="#19D8D9" Offset="0.46"/>
+        <GradientStop Color="#089BEE" Offset="1"/>
+      </LinearGradientBrush>
+    </GeometryDrawing.Brush>
+  </GeometryDrawing>
+</DrawingGroup>

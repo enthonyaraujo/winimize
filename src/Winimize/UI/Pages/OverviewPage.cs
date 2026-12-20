@@ -8,7 +8,7 @@ internal sealed partial class MainForm
     void HardwareDetails()
     {
         var video = adapters.Length == 0 ? "Memória de vídeo indisponível" : string.Join("\r\n", adapters.Select(a => a.Details));
-        Review("Hardware", hw.Model + "\r\n" + hw.Details + "\r\n\r\n" + video);
+        if (Review("Hardware", hw.Model + "\r\n" + hw.Details + "\r\n\r\n" + video, "Atualizar")) { InvalidateHardware(); _ = LoadHardware(); }
     }
     void Overview()
     {

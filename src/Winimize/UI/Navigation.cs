@@ -11,7 +11,14 @@ internal sealed partial class MainForm
         (5,"Relatório",Glyph.Chart)];
     void Navigate(int page)
     {
+        if (activeRead != null && busy)
+        {
+            nextPage = page;
+            activeRead.Cancel();
+            return;
+        }
         if (busy || adminView) return;
+        if (page == 6) settings = [.. Profiles.Items, .. Profiles.BackgroundItems(history)];
         tab = page;
         Render();
         if (page == 3) _ = Run("Consultando aplicativos instalados…", ScanApps);
@@ -34,7 +41,7 @@ internal sealed partial class MainForm
                     TextRenderer.DrawText(g, name, Type(10), new Rectangle(S(43), 0, button.Width - S(45), button.Height), Ink,
                         TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             };
-            b.Click += (_, _) => { if (!busy) action(); };
+            b.Click += (_, _) => { if (!busy || activeRead != null && row != 0 && row != -2) action(); };
             rail.Controls.Add(b);
             tips.SetToolTip(b, name);
         }

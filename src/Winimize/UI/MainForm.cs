@@ -6,7 +6,77 @@ internal sealed partial class MainForm : Form
     readonly bool adminView;
     readonly History history;
     readonly Planner planner;
-    readonly Setting[] settings;
+    Setting[] settings;
+    CancellationTokenSource? panelLoad, activeRead;
+    bool loaded;
+    int? nextPage;
+    bool IsPanelActive => Visible && WindowState != FormWindowState.Minimized && tab == 0 && !busy && !IsDisposed;
+    void InvalidateHardware()
+    {
+        loaded = false;
+        panelLoad?.Cancel();
+    }
+    async Task LoadHardware()
+    {
+        if (loaded || panelLoad != null || !IsPanelActive) return;
+        using var cancel = panelLoad = new();
+        try
+        {
+            await Task.Delay(450, cancel.Token);
+            var disk = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
+            free = disk.AvailableFreeSpace / 1073741824d; total = disk.TotalSize / 1073741824d;
+            adapters = await Task.Run(GraphicsInfo.Read, cancel.Token);
+            var result = await Scripts.Query<Hardware>("Hardware", token: cancel.Token);
+            cancel.Token.ThrowIfCancellationRequested();
+            hw = result;
+            loaded = true;
+        }
+        catch (OperationCanceledException) { }
+        catch
+        {
+            hw = new("Indisponível", "Indisponível", "Indisponível", "Indisponível", "Consulta de hardware indisponível.");
+            loaded = true;
+        }
+        finally
+        {
+            panelLoad = null;
+            if (!IsDisposed && IsPanelActive)
+            {
+                UpdateTiles();
+                if (!loaded) _ = LoadHardware();
+            }
+        }
+    }
+    async Task ReadOnlyJob(string message, Func<CancellationToken,Task> action)
+    {
+        if (busy) return;
+        using var source = activeRead = new();
+        try
+        {
+            await Run(message, async () =>
+            {
+                rail.Enabled = true;
+                status.Width = Math.Min(status.Width, S(460));
+                var stop = Btn("Cancelar consulta", 714, 617, 208, source.Cancel, true);
+                originalBounds[stop] = stop.Bounds;
+                FitPage();
+                stop.BringToFront();
+                foreach (Control c in canvas.Controls)
+                    if (c is Button && c != stop && c.Top == stop.Top) c.Visible = false;
+                try { await action(source.Token); }
+                catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+            });
+        }
+        finally
+        {
+            activeRead = null;
+            if (nextPage is int page && !IsDisposed)
+            {
+                nextPage = null;
+                Navigate(page);
+            }
+        }
+    }
     readonly HashSet<string> custom = [];
     readonly SurfacePanel shell = new();
     readonly SurfacePanel rail = new();
@@ -95,36 +165,27 @@ internal sealed partial class MainForm : Form
         timer.Tick += (_, _) => Tick();
         Resize += (_, _) => MonitorPanel();
         VisibleChanged += (_, _) => MonitorPanel();
-        FormClosing += (_, e) => { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+        FormClosing += (_, e) => { if (busy && e.CloseReason == CloseReason.UserClosing) { activeRead?.Cancel(); e.Cancel = true; } };
         Shown += async (_, _) =>
         {
             Render();
             if (adminView) { await Run("Inventariando todas as contas…", ScanApps); return; }
-            try
-            {
-                var disk = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
-                free = disk.AvailableFreeSpace / 1073741824d; total = disk.TotalSize / 1073741824d;
-                adapters = GraphicsInfo.Read();
-            }
-            catch (Exception) { }
-            try { hw = await Scripts.Query<Hardware>("Hardware"); }
-            catch { hw = new("Indisponível", "Indisponível", "Indisponível", "Indisponível", "Consulta de hardware indisponível."); }
-            if (!IsDisposed) UpdateTiles();
+            _ = LoadHardware();
         };
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { timer.Dispose(); counters.Dispose(); tips.Dispose(); foreach (var f in fonts.Values) f.Dispose(); }
+        if (disposing) { panelLoad?.Cancel(); activeRead?.Cancel(); timer.Dispose(); counters.Dispose(); tips.Dispose(); foreach (var f in fonts.Values) f.Dispose(); }
         base.Dispose(disposing);
     }
     void MonitorPanel()
     {
-        bool active = Visible && WindowState != FormWindowState.Minimized && tab == 0 && !busy && !IsDisposed;
+        bool active = IsPanelActive;
         if (active == monitoring) return;
         monitoring = active;
         timer.Enabled = active;
-        if (active) { meter = new(); Tick(); }
-        else counters.Stop();
+        if (active) { meter = new(); Tick(); _ = LoadHardware(); }
+        else { panelLoad?.Cancel(); counters.Stop(); }
     }
     void Tick()
     {

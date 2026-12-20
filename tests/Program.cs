@@ -94,11 +94,12 @@ internal static class Test
         try { backup.Apply(backup.Plan(items, basic)); } catch (IOException) { }
         Check(saved.Values.Count == 0, "falha de backup impede a escrita");
         Choices();
-        if (args.Contains("--measure")) Measure();
+        NewCoverage();
+        if (args.Contains("--measure")) Measure(args.Contains("--soak"));
         if (args.Contains("--ui")) Screens();
         SynchronizationContext.SetSynchronizationContext(null);
-        if (args.Contains("--local")) LocalQueries().GetAwaiter().GetResult();
         if (args.Contains("--survey")) Survey().GetAwaiter().GetResult();
+        if (args.Contains("--local")) LocalQueries().GetAwaiter().GetResult();
         if (args.Contains("--lenovo"))
         {
             try { Console.WriteLine("Versões comparáveis em catálogo público: " + Vendors.ScanAll(new("LENOVO", "20KH", [d with { Code = 0 }])).GetAwaiter().GetResult().Reports.Sum(x => x.Offers.Count)); }
@@ -165,7 +166,6 @@ internal static class Test
         Check(Vendors.TableSources(pc).Any(x => x.Source.Host == "www.realtek.com"), "consulta independente ao fabricante do componente");
         Check(partial.State(audio) == "Atualização disponível" && partial.State(nv) == "Consulta incompleta" && partial.State(audio with { Code = 28 }) == "Driver ausente", "falha isolada da fonte mantém os demais resultados");
     }
-    static async Task LocalQueries()
     static async Task Survey()
     {
         var quick = await ProcessSurvey.Measure(false, CancellationToken.None);
@@ -178,6 +178,7 @@ internal static class Test
         Check(Logon.Read().Resident.Count > 0, "memória dos processos da sessão local");
         Check((await Meter.Sample()).RamWindow?.Count == 10, "coletor comum com dez amostras");
     }
+    static async Task LocalQueries()
     {
         foreach (string query in new[] { "Hardware", "Startup", "Drivers", "Inventory", "ServicesCount", "Health", "Audit" })
             try
@@ -188,6 +189,67 @@ internal static class Test
                 Check(output.Length > 0, query);
             }
             catch (Exception e) { Check(false, query + " " + e.Message[..Math.Min(e.Message.Length, 250)]); }
+    }
+    static void NewCoverage()
+    {
+        var original = new History { SavedType = "Máximo" };
+        byte[] Encode(byte[] bytes) => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { Protected = bytes });
+        var protectedBytes = Backups.Seal(original);
+        Check(Backups.Decode(Encode(protectedBytes)).TypeName == "Máximo", "cópia protegida legível nesta conta");
+        protectedBytes[^1] ^= 1;
+        try { Backups.Decode(Encode(protectedBytes)); Check(false, "integridade da cópia"); }
+        catch (System.Security.Cryptography.CryptographicException) { Check(true, "integridade da cópia"); }
+        Check(Backups.Decode(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new History())).Changes.Count==0, "cópia anterior à proteção");
+        Check(ProcessSurvey.ReviewThreshold(8) < ProcessSurvey.ReviewThreshold(32), "recomendação conforme memória física");
+        var old = new Observation(new(22, 892), "teste", TimeSpan.FromSeconds(2), 12, 24, 512);
+        var current = old with { Cpu = TimeSpan.FromSeconds(3), Io = 1024 };
+        Check(ProcessSurvey.Between(old, current, 2, 4) is { Cpu: 12.5, Io: 256 }, "taxa e CPU normalizadas");
+        Check(ProcessSurvey.Between(old, current with { Id = new(22, 999) }, 1, 4) == null, "PID reutilizado");
+        Check(ProcessSurvey.Between(old, current, 12, 4) == null && ProcessSurvey.Between(current, old, 1, 4) == null, "intervalo interrompido e contador regressivo");
+        Check(ProcessSurvey.Between(old, current with { Io = 0 }, 1, 4)?.Io == null, "E/S ausente ao reiniciar contador");
+        var r = new Reading(DateTime.Today, 3, 16, 8, 155, 70, new(10,3,2,5), new(10,8,7.9,8.1), 60, true, Stable:true);
+        Check(Summary.From([null,2,1,7,4]) is { Count: 4, Median: 3 } && Summary.From([null]) == null, "mediana e valores ausentes");
+        Check(Meter.Stable(Enumerable.Repeat(r,10)) && !Meter.Stable(Enumerable.Repeat(r,9).Append(r with { Cpu=55 })), "rejeita amostra instável");
+        Check(Reports.Conclusion(r,r).Contains("sem diferença") && Reports.Conclusion(r,r with { Interactive=false }).Contains("Inconclusivo"), "comparação com carga e interface");
+        Check(Reports.Conclusion(r,r with { RamWindow=new(10,6,5.9,6.1) }).Contains("menor"), "intervalos de RAM separados");
+        Check(Reports.Compare(new Pending("x", r, "ação"), r with { State = new(70, 12, false, true) })
+            .Contains("inativo ou parcial"), "estado da proteção após a medição");
+        var json = Reports.Export([new(DateTime.Today,r,r,"caminho confidencial")]);
+        Check(!json.Contains("confidencial") && json.Contains("CpuWindow"), "exporta somente métricas");
+        Check(!Reports.Rebooted(new("n",r with { Time=DateTime.Now },"teste")), "não concluir no mesmo boot");
+        static MemoryStream Xml(string content) => new(System.Text.Encoding.UTF8.GetBytes(content));
+        var xml = """<StartupData><Process Name="C:\Test.exe"><ParentName>explorer.exe</ParentName><CpuUsage>1100000</CpuUsage><DiskUsage>100</DiskUsage></Process></StartupData>""";
+        var logon = new Logon(DateTime.Now,Logon.Parse(Xml(xml)),[]);
+        var launch = new Launch("Exemplo","Run","chave","Opcional",true,false,@"C:\Test.exe","Empresa","abc");
+        Check(logon.Match(launch,[launch])?.Rank == 3 && logon.Match(launch,[launch,launch]) == null, "logon com origem ambígua");
+        Check(!launch.Matches(launch with { Signer="outro" }) && !launch.Matches(launch with { Eligible=false }), "mudança de assinatura e elegibilidade");
+        try { Logon.Parse(Xml("<!DOCTYPE StartupData><StartupData/>")); Check(false,"DTD"); }
+        catch (System.Xml.XmlException) { Check(true,"XML sem DTD"); }
+        Check(Profiles.KnownTarget(launch.Setting) && !Profiles.KnownTarget(launch.Setting with { Path=@"Software\Outra" }) &&
+            !Profiles.KnownTarget(Profiles.Items[0] with { Name = "Diferente" }), "destino preso ao catálogo interno");
+        var store = new Fake();
+        var history = new History();
+        var engine = new Planner(store,history,_=>{});
+        var item = Profiles.Items[4];
+        history.Changes[item.Id] = new(new("String","invalid"),item.Target);
+        store.Values[item.Id] = item.Target;
+        Check(engine.Plan([item],new HashSet<string>(),true).Partial,"cópia adulterada");
+        history.Changes[item.Id] = new(null,item.Target,true);
+        engine.Apply(engine.Plan([item],new HashSet<string>{item.Id}));
+        Check(!history.Changes[item.Id].Pending && store.Writes == 0, "interrupção após escrita preserva o original");
+        engine.Apply(engine.Plan([item],new HashSet<string>(),true));
+        Check(store.Get(item)==null && history.Changes.Count == 0,"restauração individual");
+        Check(!Planner.Compatible(launch.Setting,new("Binary","AA==")), "formato de inicialização desconhecido");
+        var bg = item with { Id = "bg.MSTeams_8wekyb3d8bbwe.Disabled" };
+        Check(!Choice.Wants(bg,2,new HashSet<string>(),false) && Choice.Wants(bg,1,new HashSet<string>{bg.Id},false), "novas famílias requerem escolha individual");
+        var copilot = Catalog.All.Single(x=>x.Name=="Copilot");
+        string[] installed = ["Microsoft.Copilot"];
+        Check(!Profiles.KnownTarget(bg) && !Profiles.KnownTarget(launch.Setting with { Target=Value.Dword(1) }),
+            "destino e tipo devem coincidir");
+        var before = new Inventory(installed,installed,[],[],"contas atuais",Self:installed,Other:[]);
+        Check(Catalog.Scopes(copilot,before).Contains("outras ausente") &&
+            Catalog.AfterRemoval(copilot,before,before with { Current = [], Self=[] }).Contains("parcial") &&
+            Catalog.AfterRemoval(copilot,before,before with { Current = [], Future=[], Self=[] }).Contains("confirmada"), "verificação por escopo");
     }
     static void Choices()
     {
@@ -228,7 +290,7 @@ internal static class Test
         conflict.Apply(conflict.Plan(entries, conservative.Selected.ToHashSet()), conservative);
         Check(interrupted.Incomplete, "política conflitante impede indicar aplicação completa");
     }
-    static void Measure()
+    static void Measure(bool soak)
     {
         using var f = new MainForm { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new(-8000, -8000), Opacity = 0 };
         using var self = Process.GetCurrentProcess();
@@ -245,13 +307,16 @@ internal static class Test
             var cpu = self.TotalProcessorTime;
             var before = field.GetValue(f);
             var sw = Stopwatch.StartNew();
-            Pump(9500);
+            Pump(soak ? 60000 : 9500);
             self.Refresh();
             var use = (self.TotalProcessorTime - cpu).TotalSeconds / sw.Elapsed.TotalSeconds / Environment.ProcessorCount * 100;
             Console.WriteLine($"{(visible ? "Painel" : "Minimizado")} · {self.WorkingSet64 / 1048576d:0.0} MiB residentes · CPU {use:0.000}%");
             Check(before != null && (!ReferenceEquals(field.GetValue(f), before)) == visible, "monitor " + (visible ? "ativo" : "pausado"));
         }
-        f.Show(); Pump(8500);
+        var start = Stopwatch.StartNew();
+        f.Show(); Application.DoEvents();
+        Console.WriteLine($"Primeira interação do teste em {start.ElapsedMilliseconds} ms");
+        Pump(8500);
         Sample(true);
         var counters = (DashboardCounters)typeof(MainForm).GetField("counters", flags)!.GetValue(f)!;
         var hw = (Hardware)typeof(MainForm).GetField("hw", flags)!.GetValue(f)!;
@@ -261,6 +326,18 @@ internal static class Test
         f.WindowState = FormWindowState.Normal; Pump(500);
         var timer = (System.Windows.Forms.Timer)typeof(MainForm).GetField("timer", flags)!.GetValue(f)!;
         Check(timer.Enabled && timer.Interval == 3000, "retomada em 3 segundos");
+        if (soak)
+        {
+            var nav = typeof(MainForm).GetMethod("Navigate", flags)!;
+            for (int i = 0; i < 20; i++)
+            {
+                nav.Invoke(f, [4]); Pump(70);
+                nav.Invoke(f, [0]); Pump(70);
+            }
+            self.Refresh();
+            Console.WriteLine($"Pico do teste {self.PeakWorkingSet64 / 1048576d:0.0} MiB");
+            Check(timer.Enabled && timer == typeof(MainForm).GetField("timer", flags)!.GetValue(f), "vinte alternâncias sem recriar o timer");
+        }
         f.Close(); Check(!timer.Enabled, "timer encerrado");
     }
     static void Screens()
@@ -287,8 +364,20 @@ internal static class Test
         {
             Set("tab", tab); Set("mode", mode); Set("light", light); Set("black", name == "preto"); Set("collapsed", name == "compacto");
             if (name == "estreito") f.ClientSize = new Size(760, 570);
+            if (name == "inicio")
+            {
+                Set("scanned", true);
+                Set("launches", new Launch[] { new("Editor", "Run","chave","Opcional",true,false,"teste.exe"), new("Sistema","HKLM","outra","Somente leitura",false,false,"outro.exe") });
+            }
             if (name == "apps") Set("inventory", new Inventory(["Microsoft.WindowsTerminal", "Microsoft.ScreenSketch", "Microsoft.Copilot"], ["Microsoft.WindowsAlarms"], [], ["Microsoft Edge"], "contas atuais", ["Microsoft.Copilot"]));
             typeof(MainForm).GetMethod("Render", flags)!.Invoke(f, null);
+            if (name == "inicio")
+            {
+                var grid = content.Controls.OfType<ListView>().Single();
+                Check(grid.CheckedItems.Count == 0 && grid.Columns.Count == 6, "inicialização abre sem seleção e mostra impacto");
+                grid.Items[1].Checked = true;
+                Check(grid.CheckedItems.Count == 0, "origem não elegível não pode ser marcada");
+            }
             if (name == "apps")
             {
                 var grid = content.Controls.OfType<ListView>().Single();
@@ -331,6 +420,19 @@ internal static class Test
             f.Controls[0].DrawToBitmap(bmp, f.ClientRectangle);
             bmp.Save("artifacts/" + name + ".png", ImageFormat.Png);
         }
+        var navigation = typeof(MainForm).GetMethod("Navigate", flags)!;
+        navigation.Invoke(f, [4]);
+        content.Controls.OfType<Button>().Single(x => x.Text == "Analisar por 30 s").PerformClick();
+        Application.DoEvents();
+        Check(content.Controls.OfType<Button>().Any(x => x.Text == "Cancelar consulta" && x.Enabled), "análise oferece cancelamento");
+        rail.Controls.OfType<Button>().Single(b => b.Text == "Relatório").PerformClick();
+        var wait = Stopwatch.StartNew();
+        while ((bool)typeof(MainForm).GetField("busy",flags)!.GetValue(f)! && wait.ElapsedMilliseconds < 5000)
+        {
+            Application.DoEvents();
+            Thread.Sleep(15);
+        }
+        Check(content.Controls.OfType<Button>().Any(x=>x.Text=="Exportar métricas"), "sair de diagnóstico cancela leitura e abre relatório");
         using (var dialog = f.BuildDialog("Remoção permanente · todas as contas", "Exemplo para revisão. A remoção pode apagar dados locais. Confira os itens escolhidos antes de continuar.", "Remover", true))
         {
             dialog.Opacity = 0; dialog.StartPosition = FormStartPosition.Manual; dialog.Location = new(-8000, -8000); dialog.Show();
@@ -361,28 +463,3 @@ internal static class Test
         Console.WriteLine("RAM residente do teste com capturas: " + Process.GetCurrentProcess().WorkingSet64 / 1048576 + " MB");
     }
 }
-            if (name == "inicio")
-            {
-                Set("scanned", true);
-                Set("launches", new Launch[] { new("Editor", "Run","chave","Opcional",true,false,"teste.exe"), new("Sistema","HKLM","outra","Somente leitura",false,false,"outro.exe") });
-            }
-            if (name == "inicio")
-            {
-                var grid = content.Controls.OfType<ListView>().Single();
-                Check(grid.CheckedItems.Count == 0 && grid.Columns.Count == 6, "inicialização abre sem seleção e mostra impacto");
-                grid.Items[1].Checked = true;
-                Check(grid.CheckedItems.Count == 0, "origem não elegível não pode ser marcada");
-            }
-        var navigation = typeof(MainForm).GetMethod("Navigate", flags)!;
-        navigation.Invoke(f, [4]);
-        content.Controls.OfType<Button>().Single(x => x.Text == "Analisar por 30 s").PerformClick();
-        Application.DoEvents();
-        Check(content.Controls.OfType<Button>().Any(x => x.Text == "Cancelar consulta" && x.Enabled), "análise oferece cancelamento");
-        rail.Controls.OfType<Button>().Single(b => b.Text == "Relatório").PerformClick();
-        var wait = Stopwatch.StartNew();
-        while ((bool)typeof(MainForm).GetField("busy",flags)!.GetValue(f)! && wait.ElapsedMilliseconds < 5000)
-        {
-            Application.DoEvents();
-            Thread.Sleep(15);
-        }
-        Check(content.Controls.OfType<Button>().Any(x=>x.Text=="Exportar métricas"), "sair de diagnóstico cancela leitura e abre relatório");

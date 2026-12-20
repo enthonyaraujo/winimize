@@ -25,7 +25,7 @@ internal sealed partial class MainForm
         foreach (var group in groups)
         {
             var item = group.First();
-            var row = new ListViewItem([Resource(item), "", ""]);
+            var row = new ListViewItem([Resource(item) + (Profiles.Optional(item) ? " · opcional" : ""), "", ""]);
             if (mode == 1) row.Checked = group.All(Wanted);
             row.UseItemStyleForSubItems = false;
             list.Items.Add(row);
@@ -48,7 +48,7 @@ internal sealed partial class MainForm
                 var row = list.Items[i];
                 row.SubItems[1].Text = ActionName(decision);
                 row.SubItems[1].ForeColor = Tone(decision);
-                row.SubItems[2].Text = Effect(decision);
+                row.SubItems[2].Text = decision.Kind == ActionKind.Keep && Profiles.Optional(decision.Item) ? "Disponível em Personalizado." : Effect(decision);
                 row.SubItems[2].ForeColor = Soft;
                 row.ToolTipText = decision.Item.Title + "\r\n" + decision.Item.Impact + (decision.Reason == "" ? "" : "\r\n" + decision.Reason);
             }
@@ -65,8 +65,8 @@ internal sealed partial class MainForm
             apply.Enabled = !ready;
             apply.Text = ready ? "Já aplicado" : preview.Partial && !preview.HasWrites ? "Ver restrições" : "Aplicar otimização";
             status.ForeColor = preview.Partial ? Alert : Green;
-            status.Text = preview.Partial ? "Há restrições. Confira os detalhes." : ready ? "Ajustes mantidos após reiniciar." : changes == 0 ?
-                "Nenhuma alteração necessária no Windows." : $"{changes} " + (changes == 1 ? "mudança" : "mudanças") + " · medição inicial de 10 s";
+            status.Text = preview.Partial ? "Confira as restrições." : ready ? "Valores conferidos." : changes == 0 ?
+                "Sem alterações necessárias." : $"{changes} " + (changes == 1 ? "mudança" : "mudanças") + " · 10 a 20 s";
         }
         list.ItemCheck += (_, e) =>
         {
@@ -136,7 +136,9 @@ internal sealed partial class MainForm
         var lines = settings.GroupBy(x => x.Title).Select(group =>
         {
             var d = Grouped(group, plan);
-            return ActionName(d) + " · " + Resource(d.Item) + "\r\n    " + Effect(d);
+            var details = plan.Changes.Where(c => group.Any(s => s.Id == c.Item.Id))
+                .Select(c => $"    {c.Item.Name} · {c.From?.Data ?? "ausente"} → {c.To?.Data ?? "ausente"}");
+            return string.Join("\r\n", new[] { ActionName(d) + " · " + Resource(d.Item), "    " + Effect(d) }.Concat(details));
         });
         return string.Join("\r\n\r\n", lines) +
             "\r\n\r\nAplicativos instalados, inicialização individual, Defender, firewall, atualizações, serviços e tarefas permanecem como estão." +
@@ -153,6 +155,7 @@ internal sealed partial class MainForm
             return;
         }
         if (restore)
+        var pendingAtReview = Reports.Waiting?.Id;
         {
             if (plan.Changes.Count == 0 && history.TypeName == null)
             {
@@ -167,7 +170,12 @@ internal sealed partial class MainForm
             return;
         }
         bool measure = !restore && plan.HasWrites;
-        _ = Run(measure ? "Medindo por 10 segundos…" : "Gravando escolhas…", async () =>
+        if (!restore && plan.HasWrites && !Review("Confirmar otimização", Explain(plan) +
+            "\r\n\r\nMedição inicial de 10 a 20 s. Reinicie quando quiser para comparar." +
+            (Reports.Waiting == null ? "" : " A comparação pendente será substituída."), "Aplicar")) return;
+        if (restore && plan.HasWrites && Reports.Waiting != null &&
+            !Review("Medição pendente", "Restaurar cancelará a comparação atual.", "Continuar")) return;
+        _ = Run(measure ? "Medindo por 10 a 20 s…" : "Gravando escolhas…", async () =>
         {
             Reading? before = null;
             string warning = "";
@@ -176,13 +184,17 @@ internal sealed partial class MainForm
                 try { before = await Meter.Sample(); }
                 catch (Exception e) { warning = "Medição indisponível. " + e.Message; }
             }
-            if (!SamePlan(plan, CurrentPlan(restore)))
+            if ((Reports.Waiting?.Id is string otherId && pendingAtReview != otherId) || !SamePlan(plan, CurrentPlan(restore)))
             {
                 Warn("Uma configuração mudou durante a medição. Nada foi aplicado. Confira a lista atualizada.");
                 return;
             }
             var log = planner.Apply(plan, choice);
             var check = CurrentPlan(restore);
+            foreach (var group in plan.Changes.Where(c => c.Item.Id.StartsWith("bg.")).GroupBy(c => c.Item.Title))
+                if (group.Any(c => log.Any(x => x.StartsWith("Falha · " + c.Item.Title))) &&
+                    group.Any(c => log.Any(x => x.StartsWith("OK · ") && x.EndsWith(c.Item.Title))))
+                    log.Add(group.Key + " · ajuste parcial. Use Desfazer itens para revisar o grupo.");
             bool partial = history.Incomplete || check.Partial || check.HasWrites;
             if (partial && !history.Incomplete)
             {
@@ -203,7 +215,7 @@ internal sealed partial class MainForm
                 {
                     if (before != null)
                     {
-                        Reports.Schedule(before, result);
+                        Reports.Schedule(before, result, plan.Changes.Where(c => !c.Restore && history.Changes.GetValueOrDefault(c.Item.Id) is { Pending: false }).Select(c => c.Item.Id).ToArray());
                         result += "\r\n\r\nReinicie quando puder e entre na mesma conta para concluir a comparação.";
                     }
                     else Reports.Cancel();

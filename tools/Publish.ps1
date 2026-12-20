@@ -2,6 +2,14 @@
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
 try {
+    foreach ($script in Get-ChildItem -LiteralPath 'src/Winimize/Scripts' -Filter '*.ps1' -File) {
+        $tokens = $null
+        $parseErrors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$tokens, [ref]$parseErrors)
+        if ($parseErrors.Count) {
+            throw "Script invalido em $($script.Name). $($parseErrors[0].Message)"
+        }
+    }
     dotnet build Winimize.slnx -c Release
     if ($LASTEXITCODE -ne 0) { throw 'A compilacao falhou.' }
 

@@ -348,3 +348,28 @@ internal static class Test
         Console.WriteLine("RAM residente do teste com capturas: " + Process.GetCurrentProcess().WorkingSet64 / 1048576 + " MB");
     }
 }
+            if (name == "inicio")
+            {
+                Set("scanned", true);
+                Set("launches", new Launch[] { new("Editor", "Run","chave","Opcional",true,false,"teste.exe"), new("Sistema","HKLM","outra","Somente leitura",false,false,"outro.exe") });
+            }
+            if (name == "inicio")
+            {
+                var grid = content.Controls.OfType<ListView>().Single();
+                Check(grid.CheckedItems.Count == 0 && grid.Columns.Count == 6, "inicialização abre sem seleção e mostra impacto");
+                grid.Items[1].Checked = true;
+                Check(grid.CheckedItems.Count == 0, "origem não elegível não pode ser marcada");
+            }
+        var navigation = typeof(MainForm).GetMethod("Navigate", flags)!;
+        navigation.Invoke(f, [4]);
+        content.Controls.OfType<Button>().Single(x => x.Text == "Analisar por 30 s").PerformClick();
+        Application.DoEvents();
+        Check(content.Controls.OfType<Button>().Any(x => x.Text == "Cancelar consulta" && x.Enabled), "análise oferece cancelamento");
+        rail.Controls.OfType<Button>().Single(b => b.Text == "Relatório").PerformClick();
+        var wait = Stopwatch.StartNew();
+        while ((bool)typeof(MainForm).GetField("busy",flags)!.GetValue(f)! && wait.ElapsedMilliseconds < 5000)
+        {
+            Application.DoEvents();
+            Thread.Sleep(15);
+        }
+        Check(content.Controls.OfType<Button>().Any(x=>x.Text=="Exportar métricas"), "sair de diagnóstico cancela leitura e abre relatório");

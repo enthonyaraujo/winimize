@@ -64,10 +64,11 @@ internal static partial class Reports
             entries = await Scripts.Query<Launch[]>("Startup").ConfigureAwait(false);
             logon = Logon.Read();
         }
+        var history = entries.Length > 0 ? Backups.Read() : new History();
         foreach (var id in ids)
         {
             var entry = entries.FirstOrDefault(x => x.Eligible && x.Setting.Id == id);
-            var setting = entry?.Setting ?? settings.GetValueOrDefault(id);
+            var setting = entry?.ActionFor(history) ?? settings.GetValueOrDefault(id);
             if (setting == null) { lines.Add("Alvo ausente ou identidade não confirmada."); continue; }
             bool same = registry.Get(setting) == setting.Target;
             lines.Add(setting.Title + (same ? " · valor confirmado" : " · configuração diferente"));

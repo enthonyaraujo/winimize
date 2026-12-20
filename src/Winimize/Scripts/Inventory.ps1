@@ -1,4 +1,5 @@
-$admin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$admin=$env:WINOPT_SELECTION -eq 'all' -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if($env:WINOPT_SELECTION -eq 'all' -and !$admin){throw 'Confirme a elevação para revisar todas as contas.'}
 $params=@{}
 $future=@()
 $optional=@()
@@ -14,6 +15,10 @@ $installed=@($packages | Where-Object {!$admin -or $_.PackageUserInformation.Ins
 $blocked=@($packages | Where-Object {$_.NonRemovable -or $_.IsFramework -or $_.IsResourcePackage -or $_.SignatureKind -notin 'Store','System'} | ForEach-Object Name | Sort-Object -Unique)
 $current=@($installed | ForEach-Object Name | Sort-Object -Unique)
 $unknown=@($packages | Where-Object {$admin -and !$_.PackageUserInformation -and $_.Name -notin $current} | ForEach-Object Name | Sort-Object -Unique)
+if(!$admin){
+    [pscustomobject]@{Self=$current; Current=$current; Future=@(); Optional=@(); Products=@(); Blocked=$blocked; Unknown=$unknown; Scope='conta atual'} | ConvertTo-Json -Compress
+    return
+}
 $products=@(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
     Where-Object {$_.DisplayName -match 'Microsoft (Office|365|Word|Excel|PowerPoint|Outlook|Publisher|OneNote|Access|OneDrive|Edge|Teams)' -and $_.DisplayName -notmatch 'WebView|Update|Redistributable'} |
     ForEach-Object { $_.DisplayName + $(if($_.WindowsInstaller){" (MSI)"}elseif($_.UninstallString -match 'ClickToRun'){" (Clique para Executar)"}) } | Sort-Object -Unique)

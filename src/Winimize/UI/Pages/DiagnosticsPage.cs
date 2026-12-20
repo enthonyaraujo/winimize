@@ -30,10 +30,15 @@ internal sealed partial class MainForm
         var summary = await Task.Run(() => ProcessSurvey.Measure(extended, token, times => peaks = times), token);
         token.ThrowIfCancellationRequested();
         if (extended) cpuPeaks = peaks;
-        Review("Consumo por processo", summary);
+        survey = summary;
+        showSurvey = true;
+        sortBy = 2;
+        descending = true;
     });
     void DiagnosticPage()
     {
+        if (showSurvey && survey != null) { SurveyPage(survey); return; }
+        if (survey != null) Btn("Última análise", 456, 617, 180, () => { showSurvey = true; Render(); }, symbol: Symbols.Chart);
         Txt("Diagnóstico e recursos", 26, 119, 355, 46, 16, Ink, true);
         Btn("Revisar indexação", 404, 124, 172, () =>
         {

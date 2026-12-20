@@ -6,6 +6,16 @@ namespace Winimize;
 internal readonly record struct Lifetime(int Pid, long Start);
 internal record Observation(Lifetime Id, string Name, TimeSpan Cpu, long Working, long Private, ulong? Io);
 internal record Rate(double Cpu, double? Io);
+internal sealed record ProcessRow(Observation P, double Cpu, double? Io, int Count, double Peak)
+{
+    public double? P95 => Count >= 24 ? Peak : null;
+    public IComparable? SortKey(int column) => column switch
+    {
+        0 => P.Name, 1 => P.Id.Pid, 2 => Cpu, 3 => P.Working, 4 => P.Private, 5 => Io, 6 => P95, _ => Count
+    };
+}
+internal sealed record SurveyResult(ProcessRow[] Rows, bool Extended, double? Cpu, double Used, double Total,
+    DateTime Finished, string[] Notes);
 internal static class ProcessSurvey
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -41,7 +51,7 @@ internal static class ProcessSurvey
     }
     internal static long ReviewThreshold(double totalGiB) =>
         (long)(Math.Clamp(totalGiB * 16, 128, 512) * 1048576);
-    public static async Task<string> Measure(bool extended, CancellationToken token, Action<DateTime[]>? peaks = null)
+    public static async Task<SurveyResult> Measure(bool extended, CancellationToken token, Action<DateTime[]>? peaks = null)
     {
         var meter = new Meter();
         var baseline = meter.Read();
@@ -68,11 +78,11 @@ internal static class ProcessSurvey
         }
         token.ThrowIfCancellationRequested();
         var rows = samples.Where(x => prior.ContainsKey(x.Key))
-            .Select(x => (P: prior[x.Key], Cpu: x.Value.Average(y => y.Cpu),
+            .Select(x => new ProcessRow(P: prior[x.Key], Cpu: x.Value.Average(y => y.Cpu),
                 Io: x.Value.Average(y => y.Io), Count: x.Value.Count, Peak: x.Value.OrderBy(y => y.Cpu).ElementAt((int)Math.Ceiling(x.Value.Count * .95) - 1).Cpu))
             .OrderByDescending(x => x.Cpu).ThenByDescending(x => x.P.Working).ToArray();
-        List<string> lines = [extended ? "Análise de 30 intervalos · processos ainda ativos" : "Prévia de 2,2 s · confirme picos na análise longa"];
-        if (rows.Length == 0) return "Sem intervalos válidos. Tente novamente.";
+        List<string> lines = [];
+        double usage = readings.Average(x => x.Used);
         bool active(params string[] names) => rows.Any(x => names.Contains(x.P.Name, StringComparer.OrdinalIgnoreCase)
             && x.Count >= 24 && (x.Cpu >= .5 || x.Io >= 262144 || x.P.Working >= threshold));
         if (extended)
@@ -82,8 +92,6 @@ internal static class ProcessSurvey
             peaks?.Invoke(events);
             if (events.Length != 0)
                 lines.Add($"{events.Length} leituras de CPU pelo menos 10 p.p. acima da mediana. Consulte a auditoria para conferir tarefas próximas.");
-            double usage = readings.Average(x => x.Used);
-            lines.Add($"{usage:0.0} de {baseline.Total:0.0} GiB usados em média · {readings.Average(x => x.Processes):0} processos · CPU {readings.Average(x => x.Cpu):0.#}%.");
             lines.Add(usage > baseline.Total * .8
                 ? "Pouca margem de memória nesta amostra. Priorize programas residentes opcionais e abas inativas."
                 : "Há margem de memória nesta amostra. Revise primeiro a atividade recorrente de CPU e E/S.");
@@ -103,12 +111,6 @@ internal static class ProcessSurvey
         }
         lines.Add("Sugestões por nome são pistas, sem identificação garantida. Nenhum processo foi encerrado.");
         lines.Add("CPU média · RAM residente / memória privada comprometida · E/S (inclui operações fora do disco). Memória compartilhada não deve ser somada.");
-        foreach (var x in rows)
-        {
-            var p95 = x.Count >= 24 ? $" · P95 {x.Peak:0.0}%" : "";
-            var rate = x.Io is double b ? $"{b / 1024:0.#} KiB/s" : "E/S —";
-            lines.Add($"{x.P.Name} ({x.P.Id.Pid}) · {x.Cpu:0.0}%{p95} · {x.P.Working / 1048576d:0} / {x.P.Private / 1048576d:0} MiB · {rate} · n={x.Count}");
-        }
-        return string.Join("\r\n", lines);
+        return new(rows, extended, readings.Average(x => x.Cpu), usage, baseline.Total, DateTime.Now, lines.ToArray());
     }
 }

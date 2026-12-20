@@ -6,7 +6,7 @@ internal record AppItem(string Name, string Impact, string Targets = "", string?
     public bool Default => Name != "Microsoft Edge";
 }
 internal record Inventory(string[] Current, string[] Future, string[] Optional, string[] Products, string Scope,
-    string[]? Blocked = null, string[]? Unknown = null, string[]? Self = null, string[]? Other = null);
+    string[]? Blocked = null, string[]? Unknown = null, string[]? Self = null, string[]? Other = null, bool PreviewOnly = false);
 internal record AppState(string Presence, string Scope, bool Present = false, bool Selectable = false, bool Absent = false);
 internal static class Catalog
 {
@@ -67,6 +67,7 @@ internal static class Catalog
     ];
     public static IEnumerable<string> Resolve(AppItem item, Inventory inv)
     {
+        if (inv.PreviewOnly) yield break;
         foreach (var id in item.Ids)
         {
             if (id.StartsWith("cap:") || id.StartsWith("feature:"))
@@ -103,6 +104,7 @@ internal static class Catalog
         if (inv == null) return new("Não consultado", "—");
         bool admin = inv.Scope == "contas atuais";
         bool installed = item.Ids.Any(id => Has(inv.Current, id));
+        if (inv.PreviewOnly) return installed ? new("Instalado", "verificando permissões", true) : new("Verificando…", "—");
         bool future = item.Ids.Any(id => Has(inv.Future, id));
         bool desktop = Desktop(item, inv);
         bool component = Resolve(item, inv).Any(id => id.Contains(':'));
@@ -127,6 +129,7 @@ internal static class Catalog
     }
     internal static string Scopes(AppItem item, Inventory inv)
     {
+        if (inv.PreviewOnly) return "Verificação em andamento.";
         if (!item.Ids.Any(id => !id.Contains(':'))) return Inspect(item, inv).Scope;
         string State(string[]? ids) => ids == null || item.Ids.Any(id => Has(inv.Unknown, id)) ? "não verificado" :
             item.Ids.Any(id => Has(ids, id)) ? "presente" : "ausente";

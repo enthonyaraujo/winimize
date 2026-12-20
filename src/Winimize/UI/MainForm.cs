@@ -175,7 +175,7 @@ internal sealed partial class MainForm : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { panelLoad?.Cancel(); activeRead?.Cancel(); timer.Dispose(); counters.Dispose(); tips.Dispose(); foreach (var f in fonts.Values) f.Dispose(); }
+        if (disposing) { appRead?.Cancel(); panelLoad?.Cancel(); activeRead?.Cancel(); timer.Dispose(); counters.Dispose(); tips.Dispose(); foreach (var f in fonts.Values) f.Dispose(); }
         base.Dispose(disposing);
     }
     void MonitorPanel()
@@ -326,7 +326,8 @@ internal sealed partial class MainForm : Form
             using var fill = new SolidBrush(Line);
             e.Graphics.FillRectangle(fill, e.Bounds);
             var box = e.Bounds; box.Inflate(-S(6), 0);
-            TextRenderer.DrawText(e.Graphics, e.Header?.Text, Type(9, true), box, Ink, TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            var alignment = !check && tab == 4 && e.ColumnIndex > 0 ? TextFormatFlags.Right : TextFormatFlags.Left;
+            TextRenderer.DrawText(e.Graphics, e.Header?.Text, Type(9, true), box, Ink, alignment | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         };
         grid.DrawSubItem += (_, e) =>
         {
@@ -336,6 +337,11 @@ internal sealed partial class MainForm : Form
             if (first) bounds.Width = grid.Columns[0].Width;
             using var bg = new SolidBrush(e.Item.Selected ? Hover : Surface);
             e.Graphics.FillRectangle(bg, bounds);
+            if (e.SubItem.Tag is Bar bar && bar.Fraction > 0)
+            {
+                using var tint = new SolidBrush(Color.FromArgb(light ? 26 : 43, bar.Tint));
+                e.Graphics.FillRectangle(tint, bounds.X, bounds.Y + S(2), Math.Max(1, (int)(bounds.Width * bar.Fraction)), bounds.Height - S(4));
+            }
             if (first && e.Item.Selected) Art.Box(e.Graphics, new(bounds.X, bounds.Y + S(7), S(4), bounds.Height - S(14)), S(2), Blue);
             if (first && check)
             {
@@ -344,9 +350,19 @@ internal sealed partial class MainForm : Form
                 bounds.X += S(19); bounds.Width -= S(19);
             }
             bounds.Inflate(-S(8), 0);
+            if (tab == 1 && e.ColumnIndex == 5 && e.Item.Tag is Launch { Eligible: true })
+            {
+                var action = bounds;
+                action.Inflate(0, -S(3));
+                action.Width = Math.Min(S(104), action.Width);
+                Art.Box(e.Graphics, action, S(5), Color.FromArgb(light ? 18 : 25, Blue), Color.FromArgb(80, Blue));
+                TextRenderer.DrawText(e.Graphics, e.SubItem.Text, Type(9.5f, true), action, Blue,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                return;
+            }
             var fg = e.Item.UseItemStyleForSubItems ? e.Item.ForeColor : e.SubItem.ForeColor;
             TextRenderer.DrawText(e.Graphics, e.SubItem.Text, grid.Font, bounds, fg.IsEmpty ? Ink : fg,
-                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                (tab == 4 && !first ? TextFormatFlags.Right : TextFormatFlags.Left) | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
             if (first && e.Item.Focused && grid.Focused) ControlPaint.DrawFocusRectangle(e.Graphics, bounds, Ink, Surface);
         };
         return Add(grid, 26, y, 896, height);

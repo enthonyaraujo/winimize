@@ -168,13 +168,20 @@ internal static class Test
     }
     static async Task Survey()
     {
+        var clock = Stopwatch.StartNew();
+        var preview = AppInventory.Preview();
+        Console.WriteLine($"Prévia de aplicativos em {clock.ElapsedMilliseconds} ms · {preview.Current.Length} pacotes");
+        clock.Restart();
+        var installed = await AppInventory.Current(CancellationToken.None);
+        Console.WriteLine($"Permissões confirmadas em {clock.ElapsedMilliseconds} ms");
+        Check(installed.Scope == "conta atual" && installed.Current.Length > 0 && !installed.PreviewOnly && !Catalog.Bulk(preview).Any(),"inventário rápido sem remoção pela prévia");
         var quick = await ProcessSurvey.Measure(false, CancellationToken.None);
-        Check(quick.Contains("MiB"), "prévia local por processo");
+        Check(quick.Rows.Length > 0 && !quick.Extended, "prévia local por processo");
         using var stop = new CancellationTokenSource(50);
         try { await ProcessSurvey.Measure(true, stop.Token); Check(false,"cancelamento de análise"); }
         catch (OperationCanceledException) { Check(true,"cancelamento de análise"); }
         var extended = await ProcessSurvey.Measure(true, CancellationToken.None);
-        Check(extended.Contains("P95") && extended.Contains("intervalos"),"análise local de 30 intervalos");
+        Check(extended.Rows.Any(x => x.P95 != null) && extended.Extended,"análise local de 30 intervalos");
         Check(Logon.Read().Resident.Count > 0, "memória dos processos da sessão local");
         Check((await Meter.Sample()).RamWindow?.Count == 10, "coletor comum com dez amostras");
     }
@@ -222,6 +229,23 @@ internal static class Test
         var logon = new Logon(DateTime.Now,Logon.Parse(Xml(xml)),[]);
         var launch = new Launch("Exemplo","Run","chave","Opcional",true,false,@"C:\Test.exe","Empresa","abc");
         Check(logon.Match(launch,[launch])?.Rank == 3 && logon.Match(launch,[launch,launch]) == null, "logon com origem ambígua");
+        foreach (byte flag in new byte[]{0,1,2,3})
+        {
+            var bytes = new byte[12]; bytes[0] = flag; bytes[7] = 23;
+            var originalState = new Value("Binary",Convert.ToBase64String(bytes));
+            var entry = launch with { Enabled = flag % 2 == 0 };
+            var registry = new Fake();
+            var backup = new History();
+            var planner = new Planner(registry, backup, _ => { });
+            var toggle = entry.ActionFor(backup);
+            registry.Values[toggle.Id] = originalState;
+            planner.Apply(planner.Plan([toggle],new HashSet<string>{toggle.Id}));
+            Check(Profiles.KnownTarget(toggle) && registry.Writes == 1 && Launch.IsEnabled(registry.Get(toggle)) == !entry.Enabled, $"alternância de inicialização {flag}");
+            var updated = entry with { Enabled = !entry.Enabled };
+            planner.Apply(planner.Plan([updated.ActionFor(backup)],new HashSet<string>(),true));
+            Check(registry.Get(toggle) == originalState && backup.Changes.Count == 0, $"restaura bytes da inicialização {flag}");
+        }
+        Check(Launch.IsEnabled(new Value("Binary","AQ==")) == null, "estado inválido não vira desativado");
         Check(!launch.Matches(launch with { Signer="outro" }) && !launch.Matches(launch with { Eligible=false }), "mudança de assinatura e elegibilidade");
         try { Logon.Parse(Xml("<!DOCTYPE StartupData><StartupData/>")); Check(false,"DTD"); }
         catch (System.Xml.XmlException) { Check(true,"XML sem DTD"); }
@@ -367,7 +391,7 @@ internal static class Test
             if (name == "inicio")
             {
                 Set("scanned", true);
-                Set("launches", new Launch[] { new("Editor", "Run","chave","Opcional",true,false,"teste.exe"), new("Sistema","HKLM","outra","Somente leitura",false,false,"outro.exe") });
+                Set("launches", new Launch[] { new("Editor", "Run","chave","Ativada",true,false,"teste.exe",Enabled:true), new("Steam","Run","s","Desativada",true,false,"steam.exe",Enabled:false), new("Sistema","HKLM","outra","Somente leitura",false,false,"outro.exe",Enabled:true), new("Tarefa de atualização","Tarefa","sync","Somente leitura",false,false,"service.exe",Enabled:false) });
             }
             if (name == "apps") Set("inventory", new Inventory(["Microsoft.WindowsTerminal", "Microsoft.ScreenSketch", "Microsoft.Copilot"], ["Microsoft.WindowsAlarms"], [], ["Microsoft Edge"], "contas atuais", ["Microsoft.Copilot"]));
             typeof(MainForm).GetMethod("Render", flags)!.Invoke(f, null);
@@ -375,6 +399,7 @@ internal static class Test
             {
                 var grid = content.Controls.OfType<ListView>().Single();
                 Check(grid.CheckedItems.Count == 0 && grid.Columns.Count == 6, "inicialização abre sem seleção e mostra impacto");
+                Check(grid.Items[0].SubItems[5].Text == "Desativar" && grid.Items[1].SubItems[5].Text == "Ativar", "ações conforme o estado");
                 grid.Items[1].Checked = true;
                 Check(grid.CheckedItems.Count == 0, "origem não elegível não pode ser marcada");
             }
@@ -420,7 +445,41 @@ internal static class Test
             f.Controls[0].DrawToBitmap(bmp, f.ClientRectangle);
             bmp.Save("artifacts/" + name + ".png", ImageFormat.Png);
         }
+        Set("tab",4);
+        var fakeRows = Enumerable.Range(1,14).Select(i => new ProcessRow(new Observation(new(i,1),
+            i switch { 1=>"Editor",2=>"Navegador",3=>"OneDrive",4=>"Explorador",_=>"Processo " + i },
+            TimeSpan.Zero,(830L/i)<<20,(620L/i)<<20,null),5d/i,206000d/i,30,8d/i)).ToArray();
+        Set("survey",new SurveyResult(fakeRows,true,16,7.2,16,DateTime.Now,["Sugestão de teste"]));
+        Set("showSurvey",true);
+        typeof(MainForm).GetMethod("Render",flags)!.Invoke(f,null);
+        var results = content.Controls.OfType<ListView>().Single();
+        Check(results.Items.Count==14 && results.Columns.Count==8 && results.Items[0].Text=="Editor", "diagnóstico em tabela com ordenação inicial por CPU");
+        typeof(ListView).GetMethod("OnColumnClick",flags)!.Invoke(results,[new ColumnClickEventArgs(3)]);
+        typeof(ListView).GetMethod("OnColumnClick",flags)!.Invoke(results,[new ColumnClickEventArgs(3)]);
+        Check(results.Items[0].Text=="Processo 14","ordenação numérica por RAM nos dois sentidos");
+        typeof(ListView).GetMethod("OnColumnClick",flags)!.Invoke(results,[new ColumnClickEventArgs(2)]);
+        using (var view = new Bitmap(f.ClientSize.Width, f.ClientSize.Height))
+        {
+            f.Controls[0].DrawToBitmap(view, f.ClientRectangle);
+            view.Save("artifacts/consumo.png",ImageFormat.Png);
+        }
+        Check(content.Controls.Cast<Control>().Where(c=>c.Visible).All(c => c.Right <= content.Width && c.Bottom <= content.Height),"resultado cabe na janela estreita");
+        f.ClientSize = initial;
+        Application.DoEvents();
+        using (var wide = new Bitmap(f.ClientSize.Width, f.ClientSize.Height))
+        {
+            f.Controls[0].DrawToBitmap(wide, f.ClientRectangle);
+            wide.Save("artifacts/consumo-amplo.png",ImageFormat.Png);
+        }
+        f.ClientSize = new Size(760, 570);
         var navigation = typeof(MainForm).GetMethod("Navigate", flags)!;
+        Set("appChecked", DateTime.UtcNow);
+        var cached = typeof(MainForm).GetField("inventory",flags)!.GetValue(f);
+        var elapsed = Stopwatch.StartNew();
+        navigation.Invoke(f,[3]);
+        Console.WriteLine($"Reabertura de aplicativos em {elapsed.ElapsedMilliseconds} ms");
+        Check(cached != null && typeof(MainForm).GetField("appRead",flags)!.GetValue(f)==null &&
+            ReferenceEquals(cached,typeof(MainForm).GetField("inventory",flags)!.GetValue(f)), "retorno a Aplicativos reutiliza o inventário");
         navigation.Invoke(f, [4]);
         content.Controls.OfType<Button>().Single(x => x.Text == "Analisar por 30 s").PerformClick();
         Application.DoEvents();

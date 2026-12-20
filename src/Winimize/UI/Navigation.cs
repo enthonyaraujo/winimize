@@ -19,9 +19,11 @@ internal sealed partial class MainForm
         }
         if (busy || adminView) return;
         if (page == 6) settings = [.. Profiles.Items, .. Profiles.BackgroundItems(history)];
+        if (page == 4) showSurvey = false;
         tab = page;
         Render();
-        if (page == 3) _ = Run("Consultando aplicativos instalados…", ScanApps);
+        if (page == 3) EnterApps();
+        if (page == 1 && !scanned) ScanStartup();
     }
     void Navigation()
     {
@@ -84,9 +86,11 @@ internal sealed partial class MainForm
         canvas.SuspendLayout();
         int top = S(adminView ? 30 : 96);
         int minHeight = S(675) - top;
-        int extraY = Math.Max(0, canvas.Height - minHeight);
+        bool flexible = tab == 4 && showSurvey || tab == 1 && scanned && launches.Length > 0;
+        int extraY = Math.Max(flexible ? -S(110) : 0, canvas.Height - minHeight);
         int extraX = Math.Max(0, canvas.Width - S(948) - (canvas.Height < minHeight ? SystemInformation.VerticalScrollBarWidth : 0));
-        canvas.AutoScrollMinSize = new(S(948), minHeight);
+        if (flexible) extraX = Math.Max(-S(258), canvas.Width - S(948));
+        canvas.AutoScrollMinSize = flexible ? new(S(690), minHeight - S(110)) : new(S(948), minHeight);
         var scroll = canvas.AutoScrollPosition;
         foreach (var (control, rect) in originalBounds)
         {
@@ -112,11 +116,34 @@ internal sealed partial class MainForm
                 else if (x >= S(390) || (control is Button && rect.Y == S(617))) x += extraX;
                 else if (w >= S(650) || control == status) w += extraX;
             }
+            if (flexible && extraX < 0)
+            {
+                if (rect.Y == S(119)) w = S(305);
+                if (tab == 4 && rect.Y == S(172) && rect.X >= S(390))
+                {
+                    x = S(393);
+                    w = S(529) + extraX;
+                }
+                if ((rect.Y == S(124) || rect.Y == S(126)) && rect.X >= S(390))
+                {
+                    x = S(rect.X < S(700) ? 613 : 771) + extraX;
+                    w = S(rect.X < S(700) ? 148 : 151);
+                }
+                if (control == status) w = Math.Max(0, w);
+            }
             control.SetBounds(x + scroll.X, y + scroll.Y, w, h);
             if (control is ListView list && list.Columns.Count > 0)
             {
+                if (flexible)
+                {
+                    int[] widths = tab == 4 ? [200,68,86,106,106,120,78] : [236,129,145,100,102];
+                    int[] compactWidths = tab == 4 ? [117,51,68,79,80,85,59] : [147,82,115,70,81];
+                    double ratio = Math.Clamp(-extraX / (double)S(258), 0, 1);
+                    for (int i = 0; i < widths.Length; i++)
+                        list.Columns[i].Width = S((int)Math.Round(widths[i] + (compactWidths[i]-widths[i])*ratio)) + Math.Max(0,extraX) / widths.Length;
+                }
                 int occupied = list.Columns.Cast<ColumnHeader>().SkipLast(1).Sum(c => c.Width);
-                list.Columns[list.Columns.Count - 1].Width = Math.Max(S(108), list.ClientSize.Width - occupied);
+                list.Columns[list.Columns.Count - 1].Width = Math.Max(S(flexible ? 60 : 108), list.ClientSize.Width - occupied);
                 if (list.IsHandleCreated && list.Items.Count > 0 && list.TopItem?.Index == 0)
                 {
                     int content = list.GetItemRect(list.Items.Count - 1).Bottom;

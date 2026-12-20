@@ -6,12 +6,63 @@ internal sealed partial class MainForm
     Inventory? inventory;
     readonly HashSet<AppItem> chosen = [];
     bool showAbsent = true;
+    CancellationTokenSource? appRead;
+    DateTime appChecked;
+    string? appError;
+    void EnterApps(bool refresh = false)
+    {
+        if (adminView || appRead != null) return;
+        if (!refresh && inventory is { PreviewOnly:false } && DateTime.UtcNow - appChecked < TimeSpan.FromMinutes(5)) return;
+        _ = LoadAccountApps();
+    }
+    async Task LoadAccountApps()
+    {
+        using var job = appRead = new();
+        appError = null;
+        bool current() => !IsDisposed && !Disposing && job == appRead && !job.IsCancellationRequested;
+        void update()
+        {
+            if (current() && tab == 3 && !busy) Render();
+        }
+        try
+        {
+            var final = Task.Run(() => AppInventory.Current(job.Token), job.Token);
+            if (inventory == null)
+            {
+                try
+                {
+                    var preview = await Task.Run(AppInventory.Preview, job.Token);
+                    if (current() && !final.IsCompleted) inventory = preview;
+                }
+                catch (Exception) { /* Fall through to the authoritative query. */ }
+            }
+            update();
+            var complete = await final;
+            if (!current()) return;
+            inventory = complete;
+            appChecked = DateTime.UtcNow;
+            chosen.RemoveWhere(x => !Catalog.Inspect(x, complete).Selectable);
+        }
+        catch (OperationCanceledException) when (job.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (current()) appError = "Falha na consulta. Tente atualizar a lista.";
+        }
+        finally
+        {
+            if (current())
+            {
+                appRead = null;
+                if (tab == 3 && !busy) Render();
+            }
+        }
+    }
     async Task ScanApps()
     {
         inventory = null;
         try
         {
-            inventory = await Scripts.Query<Inventory>("Inventory");
+            inventory = await Scripts.Query<Inventory>("Inventory", "all");
             chosen.RemoveWhere(x => !Catalog.Inspect(x, inventory).Selectable);
         }
         catch { chosen.Clear(); throw; }
@@ -25,7 +76,12 @@ internal sealed partial class MainForm
             await helper.WaitForExitAsync();
             if (IsDisposed || Disposing) return;
             InvalidateHardware();
-            if (tab == 3 && !busy) await Run("Atualizando o estado dos aplicativos…", ScanApps);
+            appRead?.Cancel();
+            appRead = null;
+            inventory = null;
+            chosen.Clear();
+            appChecked = default;
+            if (tab == 3 && !busy) { Render(); EnterApps(); }
         }
         catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { }
         catch (Exception e) { if (!IsDisposed) Warn(e.Message); }
@@ -52,10 +108,14 @@ internal sealed partial class MainForm
             Render();
         }, symbol: Symbols.List).Enabled = inventory != null && Catalog.Bulk(inventory).Any();
         Btn("Limpar seleção", 605, 124, 155, () => { chosen.Clear(); Render(); }, symbol: Symbols.Close);
-        Btn("Atualizar lista", 770, 124, 152, () => _ = Run("Consultando aplicativos…", ScanApps), true, symbol: Symbols.Refresh);
+        Btn(appRead != null ? "Atualizando…" : "Atualizar lista", 770, 124, 152, () =>
+        {
+            if (adminView) _ = Run("Consultando todas as contas…", ScanApps);
+            else EnterApps(true);
+        }, true, symbol: Symbols.Refresh).Enabled = appRead == null;
         var rows = Catalog.All.Select(item => (item, state: Catalog.Inspect(item, inventory))).ToArray();
         int present = rows.Count(r => r.state.Present), absent = rows.Count(r => r.state.Absent);
-        Txt(inventory == null ? "Aguardando consulta ao Windows…" : $"{present} presentes    /    {absent} ausentes    /    {rows.Length - present - absent} outros estados", 26, 169, 490, 36, 10, Soft, true);
+        Txt(appError ?? (inventory == null ? "Consultando o Windows…" : inventory.PreviewOnly ? $"{present} detectados · verificando permissões…" : $"{present} presentes    /    {absent} ausentes    /    {rows.Length - present - absent} outros estados"), 26, 169, 490, 36, 10, Soft, true);
         Check("Mostrar ausentes", 548, 172, 183, showAbsent, v => { showAbsent = v; Render(); });
         Btn("Fora da remoção (8)", 742, 171, 180, KeptApps, false, 31).Enabled = inventory != null;
         var list = Grid(true, 215, 322, ("Aplicativo", 234), ("Estado", 165), ("Alcance", 212), ("Impacto", 255));

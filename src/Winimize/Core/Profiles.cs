@@ -83,14 +83,14 @@ internal static class Profiles
         }
         if (!item.Id.StartsWith("startup.") || item.Name.Length is < 1 or >= 256 || item.Name.Contains('\0')) return false;
         var expected = Startup(item.Name, item.Path.EndsWith(@"\StartupFolder", StringComparison.Ordinal));
-        return item.Path == expected.Path && item.Target == expected.Target &&
+        return item.Path == expected.Path && (item.Target == expected.Target || item.Target == Startup(item.Name, false, true).Target) &&
             item.Id.StartsWith(expected.Id + ".", StringComparison.Ordinal) && item.Id.Length == expected.Id.Length + 65 &&
             item.Id[^64..].All(Uri.IsHexDigit);
     }
-    public static Setting Startup(string name, bool folder)
+    public static Setting Startup(string name, bool folder, bool enable = false)
     {
         var key = folder ? "StartupFolder" : "Run";
-        var data = new byte[12]; data[0] = 3;
-        return new("startup." + key + "." + name, "Não iniciar " + name, Current + @"Explorer\StartupApproved\" + key, name, new("Binary", Convert.ToBase64String(data)), "Somente no próximo logon desta conta.", true);
+        var data = new byte[12]; data[0] = enable ? (byte)2 : (byte)3;
+        return new("startup." + key + "." + name, (enable ? "Iniciar " : "Não iniciar ") + name, Current + @"Explorer\StartupApproved\" + key, name, new("Binary", Convert.ToBase64String(data)), "Somente no próximo logon desta conta.", true);
     }
 }

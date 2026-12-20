@@ -46,7 +46,7 @@ internal sealed class Planner(IValues source, History history, Action<History> s
         {
             Span<byte> bytes = stackalloc byte[12];
             return Convert.TryFromBase64String(value.Data, bytes, out var size) && size == 12 &&
-                BitConverter.ToUInt32(bytes) is 2 or 3;
+                BitConverter.ToUInt32(bytes) is 0 or 1 or 2 or 3;
         }
         return value.Data is "0" or "1";
     }

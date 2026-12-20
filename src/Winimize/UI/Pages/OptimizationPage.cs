@@ -1,0 +1,219 @@
+namespace Winimize;
+
+internal sealed partial class MainForm
+{
+    bool Wanted(Setting item) => Choice.Wants(item, mode, custom, restart);
+    void OptimizationPage()
+    {
+        Txt("Tipo de otimização", 26, 119, 300, 45, 16, Ink, true);
+        if (mode == 1) Txt("Marque para desativar ou limitar.", 285, 121, 295, 40, 9.5f, Soft);
+        var saved = Txt("", 582, 121, 340, 40, 10, Soft, true);
+        saved.TextAlign = ContentAlignment.MiddleRight;
+        for (int i = 0; i < modes.Length; i++)
+        {
+            int index = i;
+            var button = (FluentButton)Btn(modes[i], 26 + 302 * i, 174, 292, () => { mode = index; Render(); }, false, 39);
+            button.SelectedOption = mode == i;
+            button.AccessibleName = modes[i];
+            button.AccessibleDescription = mode == i ? "Tipo selecionado" : "Selecionar este tipo";
+            button.ForeColor = i == mode ? Blue : Ink;
+            if (i == mode) { button.FlatAppearance.BorderSize = 1; button.FlatAppearance.BorderColor = Blue; }
+        }
+        var groups = settings.Where(s => !s.Separate).GroupBy(x => x.Title).ToArray();
+        var list = Grid(mode == 1, 225, 312, ("Recurso", 300), ("Ação", 165), ("Efeito", 400));
+        list.AccessibleName = mode == 1 ? "Marque os recursos para limitar ou desativar" : "Ações do tipo selecionado";
+        foreach (var group in groups)
+        {
+            var item = group.First();
+            var row = new ListViewItem([Resource(item), "", ""]);
+            if (mode == 1) row.Checked = group.All(Wanted);
+            row.UseItemStyleForSubItems = false;
+            list.Items.Add(row);
+        }
+        var resume = Txt("", 660, 541, 262, 30, 9.5f, Soft);
+        resume.TextAlign = ContentAlignment.MiddleRight;
+        Txt("Nenhum aplicativo será removido. Defender, atualizações, serviços e programas de inicialização serão mantidos.", 26, 570, 896, 28, 9.5f, Soft);
+        status.Width = S(375);
+        Preview preview = null!;
+        Btn("Ver detalhes", 409, 617, 150, () => Review(modes[mode] + " · todas as ações", Explain(preview)), symbol: Symbols.Info);
+        Btn("Restaurar", 569, 617, 132, () => ApplySettings(true, preview), symbol: Symbols.Undo);
+        var apply = Btn("Aplicar otimização", 711, 617, 211, () => ApplySettings(false, preview), true, symbol: Symbols.Accept);
+        Check("Não reabrir aplicativos da sessão anterior ao entrar no Windows", 26, 541, 635, restart, value => { restart = value; RefreshChoice(); });
+        void RefreshChoice()
+        {
+            preview = CurrentPlan();
+            for (int i = 0; i < groups.Length; i++)
+            {
+                var decision = Grouped(groups[i], preview);
+                var row = list.Items[i];
+                row.SubItems[1].Text = ActionName(decision);
+                row.SubItems[1].ForeColor = Tone(decision);
+                row.SubItems[2].Text = Effect(decision);
+                row.SubItems[2].ForeColor = Soft;
+                row.ToolTipText = decision.Item.Title + "\r\n" + decision.Item.Impact + (decision.Reason == "" ? "" : "\r\n" + decision.Reason);
+            }
+            var session = preview.Decisions["restart"];
+            resume.Text = ActionName(session);
+            resume.ForeColor = Tone(session);
+            int changes = groups.Count(g => g.Any(s => preview.Changes.Any(c => c.Item.Id == s.Id && c.From != c.To)))
+                + (preview.Changes.Any(c => c.Item.Id == "restart" && c.From != c.To) ? 1 : 0);
+            bool matches = history.Matches(CurrentChoice());
+            bool ready = matches && !preview.HasWrites && !preview.Partial && !history.Incomplete && preview.Changes.Count == 0;
+            saved.Text = history.TypeName == null ? "Nenhum tipo salvo" : ready ? "Aplicado · " + history.TypeName :
+                history.Incomplete ? "Aplicação parcial · " + history.TypeName : "Última escolha · " + history.TypeName;
+            saved.ForeColor = ready ? Green : history.Incomplete ? Alert : Soft;
+            apply.Enabled = !ready;
+            apply.Text = ready ? "Já aplicado" : preview.Partial && !preview.HasWrites ? "Ver restrições" : "Aplicar otimização";
+            status.ForeColor = preview.Partial ? Alert : Green;
+            status.Text = preview.Partial ? "Há restrições. Confira os detalhes." : ready ? "Ajustes mantidos após reiniciar." : changes == 0 ?
+                "Nenhuma alteração necessária no Windows." : $"{changes} " + (changes == 1 ? "mudança" : "mudanças") + " · medição inicial de 10 s";
+        }
+        list.ItemCheck += (_, e) =>
+        {
+            foreach (var setting in groups[e.Index])
+                if (e.NewValue == CheckState.Checked) custom.Add(setting.Id); else custom.Remove(setting.Id);
+            RefreshChoice();
+        };
+        RefreshChoice();
+    }
+    Choice CurrentChoice(bool restore = false) => new(restore ? "Restaurar" : modes[mode],
+        restore ? [] : settings.Where(Wanted).Select(s => s.Id).ToArray(), restore);
+    Preview CurrentPlan(bool restore = false) => planner.Plan(settings, CurrentChoice(restore).Selected.ToHashSet(), restore);
+    static string Resource(Setting item) => item.Id switch
+    {
+        "edgeStart" => "Inicialização acelerada do Edge",
+        "edgeBg" => "Edge em segundo plano",
+        "widgets" => "Widgets na barra de tarefas",
+        "motion" => "Animações de janelas",
+        "glass" => "Transparência",
+        "restart" => "Reabertura dos aplicativos ao entrar",
+        _ => item.Title.Replace("Limitar ", "")
+    };
+    static Decision Grouped(IEnumerable<Setting> group, Preview plan) => group.Select(s => plan.Decisions[s.Id])
+        .OrderBy(x => x.Kind switch { ActionKind.Skipped => 0, ActionKind.Restore or ActionKind.Apply => 1, _ => 2 }).First();
+    static string ActionName(Decision row) => row.Kind switch
+    {
+        ActionKind.Keep => "Manter",
+        ActionKind.Restore => "Restaurar",
+        ActionKind.Already => "Já configurado",
+        ActionKind.Enforced => "Definido por política",
+        ActionKind.Skipped => "Não alterar",
+        _ => row.Item.Id switch
+        {
+            "widgets" => "Ocultar",
+            "motion" => "Reduzir",
+            "edgeBg" => "Limitar",
+            _ when row.Item.Id.StartsWith("bg.") => "Limitar",
+            _ => "Desativar"
+        }
+    };
+    static string Effect(Decision row) => row.Kind switch
+    {
+        ActionKind.Keep => "Mantém a configuração atual.",
+        ActionKind.Restore => "Volta ao valor anterior registrado.",
+        ActionKind.Already or ActionKind.Enforced => row.Item.Id switch
+        {
+            "edgeStart" => "O Edge já está sem inicialização acelerada.",
+            "edgeBg" => "A execução do Edge em segundo plano já está limitada.",
+            "widgets" => "Os Widgets já estão ocultos na barra de tarefas.",
+            "motion" => "As animações de minimizar e restaurar já estão desligadas.",
+            "glass" => "A transparência já está desativada.",
+            "restart" => "Os aplicativos da última sessão não serão reabertos.",
+            _ => "A atividade em segundo plano já está limitada."
+        },
+        ActionKind.Skipped => row.Reason,
+        _ => row.Item.Impact
+    };
+    Color Tone(Decision row) => row.Kind switch
+    {
+        ActionKind.Skipped => Alert,
+        ActionKind.Keep => Soft,
+        ActionKind.Already or ActionKind.Enforced => Green,
+        _ => Blue
+    };
+    string Explain(Preview plan)
+    {
+        var lines = settings.GroupBy(x => x.Title).Select(group =>
+        {
+            var d = Grouped(group, plan);
+            return ActionName(d) + " · " + Resource(d.Item) + "\r\n    " + Effect(d);
+        });
+        return string.Join("\r\n\r\n", lines) +
+            "\r\n\r\nAplicativos instalados, inicialização individual, Defender, firewall, atualizações, serviços e tarefas permanecem como estão." +
+            "\r\n\r\nOs ajustes ficam salvos nesta conta após fechar o programa ou reiniciar. O Windows, o administrador ou você podem alterá-los depois. Não há reaplicação automática.";
+    }
+    void ApplySettings(bool restore, Preview shown)
+    {
+        var choice = CurrentChoice(restore);
+        var plan = CurrentPlan(restore);
+        if (!restore && !SamePlan(plan, shown))
+        {
+            Warn("Uma configuração mudou. Confira a lista atualizada antes de aplicar.");
+            Render();
+            return;
+        }
+        if (restore)
+        {
+            if (plan.Changes.Count == 0 && history.TypeName == null)
+            {
+                Review("Restaurar", "Não há mudanças registradas para desfazer.\r\n" + plan.Describe());
+                return;
+            }
+            if (!Review("Restaurar ajustes", "Só os valores alterados por este aplicativo serão restaurados. As opções de Inicialização ficam como estão.\r\n\r\n" + Explain(plan), "Restaurar")) return;
+        }
+        if (plan.Partial && !plan.HasWrites)
+        {
+            Review("Nenhum ajuste disponível", Explain(plan));
+            return;
+        }
+        bool measure = !restore && plan.HasWrites;
+        _ = Run(measure ? "Medindo por 10 segundos…" : "Gravando escolhas…", async () =>
+        {
+            Reading? before = null;
+            string warning = "";
+            if (measure)
+            {
+                try { before = await Meter.Sample(); }
+                catch (Exception e) { warning = "Medição indisponível. " + e.Message; }
+            }
+            if (!SamePlan(plan, CurrentPlan(restore)))
+            {
+                Warn("Uma configuração mudou durante a medição. Nada foi aplicado. Confira a lista atualizada.");
+                return;
+            }
+            var log = planner.Apply(plan, choice);
+            var check = CurrentPlan(restore);
+            bool partial = history.Incomplete || check.Partial || check.HasWrites;
+            if (partial && !history.Incomplete)
+            {
+                history.Incomplete = true;
+                Local.Save("historico.json", history);
+                log.Add("A verificação final encontrou uma diferença. Confira o estado em Otimização.");
+            }
+            if (restore && !partial) { mode = 0; restart = false; }
+            bool changed = log.Any(x => x.StartsWith("OK"));
+            var title = partial ? "Aplicação parcial" : restore ? "Ajustes restaurados" : changed ? "Otimização aplicada" : "Escolha salva";
+            string result = title + " · " + choice.Kind + "\r\n" +
+                (partial ? "Confira os itens com restrições ou falhas." : restore ? "Histórico de alterações revertido." : changed ?
+                "Os ajustes ficaram gravados nesta conta. Não é necessário repetir a aplicação." : "O Windows já estava configurado. Nenhum valor foi alterado.") +
+                "\r\n\r\n" + string.Join("\r\n", log.Concat(plan.Notes).Distinct());
+            if (changed)
+            {
+                try
+                {
+                    if (before != null)
+                    {
+                        Reports.Schedule(before, result);
+                        result += "\r\n\r\nReinicie quando puder e entre na mesma conta para concluir a comparação.";
+                    }
+                    else Reports.Cancel();
+                }
+                catch (Exception e) { warning = "Comparação automática indisponível. " + e.Message; }
+            }
+            if (warning != "") result += "\r\n" + warning;
+            Local.Save("resultado.json", result);
+            Review(title, result);
+        });
+    }
+    static bool SamePlan(Preview a, Preview b) => a.Changes.SequenceEqual(b.Changes) && a.Decisions.Values.SequenceEqual(b.Decisions.Values);
+}

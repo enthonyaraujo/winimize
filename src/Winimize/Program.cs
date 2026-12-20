@@ -1,0 +1,29 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+[assembly: InternalsVisibleTo("Testes")]
+namespace Winimize;
+
+internal static class Program
+{
+    [STAThread]
+    static void Main(string[] args)
+    {
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
+        ApplicationConfiguration.Initialize();
+        try
+        {
+            bool report = args is ["--relatorio", _];
+            bool apps = args is ["--aplicativos", _] && args[1].Length == Catalog.All.Length && args[1].All(c => c is '0' or '1') && Local.Admin;
+            using var gate = new Mutex(true, @"Local\OtimizadorWindows." + (report ? "medir" : apps ? "apps" : "painel"), out bool first);
+            if (!first) return;
+            if (report)
+            {
+                if (Reports.Finish(args[1]).GetAwaiter().GetResult() is string result)
+                    MessageBox.Show(result, "Winimize · Relatório");
+                return;
+            }
+            if (args.Length == 0 || apps) Application.Run(new MainForm(apps ? args[1] : null));
+        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Winimize", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+    }
+}

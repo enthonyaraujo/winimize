@@ -1,6 +1,15 @@
 # Histórico do Winimize
 
-## Em desenvolvimento
+## 1.2.0
+
+- A inicialização mostra impacto no logon e RAM quando há dados confiáveis. Para desativar uma entrada, o Winimize verifica a origem, a assinatura e a editora.
+- O diagnóstico de 30 intervalos analisa CPU, memória e E/S. A auditoria relaciona tarefas recentes a picos de CPU para revisão.
+- O tipo Personalizado oferece mais opções de segundo plano para pacotes compatíveis. A remoção de aplicativos inclui uma nova verificação por conta e provisionamento.
+- É possível desfazer ajustes por item, categoria ou operação. Após uma gravação, a conta do Windows protege o histórico de restauração. Versões antigas podem não conseguir ler o novo formato.
+- O relatório compara amostras de consumo, registra até dez comparações e exporta métricas em JSON. A verificação pós-logon também atende às mudanças na inicialização.
+- O painel adia consultas de hardware e permite atualizá-las sob demanda. As consultas de drivers em sites oficiais podem ser canceladas.
+
+## 1.1.0
 
 ### Aplicativo
 

@@ -5,7 +5,7 @@ internal record Value(string Type, string Data)
     public static Value Dword(int number) => new("DWord", number.ToString());
 }
 internal record Setting(string Id, string Title, string Path, string Name, Value Target, string Impact, bool Separate = false);
-internal record Entry(Value? Before, Value Applied, bool Pending = false);
+internal record Entry(Value? Before, Value Applied, bool Pending = false, Guid Operation = default, bool Restoring = false);
 internal record Change(Setting Item, Value? From, Value? To, bool Restore);
 internal enum ActionKind { Keep, Apply, Restore, Already, Enforced, Skipped }
 internal record Decision(Setting Item, ActionKind Kind, string Reason);
@@ -38,6 +38,18 @@ internal sealed class Planner(IValues source, History history, Action<History> s
 {
     static string Error(Exception ex) => ex is UnauthorizedAccessException or System.Security.SecurityException ?
         "O Windows negou acesso a essa preferência. Confira a política do computador." : ex.Message;
+    internal static bool Compatible(Setting item, Value? value)
+    {
+        if (value == null) return true;
+        if (value.Type != item.Target.Type) return false;
+        if (value.Type == "Binary")
+        {
+            Span<byte> bytes = stackalloc byte[12];
+            return Convert.TryFromBase64String(value.Data, bytes, out var size) && size == 12 &&
+                BitConverter.ToUInt32(bytes) is 2 or 3;
+        }
+        return value.Data is "0" or "1";
+    }
     public Preview Plan(IEnumerable<Setting> items, ISet<string> desired, bool restoreAll = false)
     {
         var result = new Preview([], []);
@@ -55,6 +67,12 @@ internal sealed class Planner(IValues source, History history, Action<History> s
             try
             {
                 if (!wanted && old == null) { Note(ActionKind.Keep); continue; }
+                if (history.Changes.ContainsKey(id) && (old == null || old.Applied != item.Target ||
+                    !Compatible(item, old.Before) || (id.StartsWith("edge") && old.Before != null)))
+                {
+                    Note(ActionKind.Skipped, "cópia original inválida para este ajuste");
+                    continue;
+                }
                 var now = source.Get(item);
                 // A failed attempt that never changed the value owns nothing to undo.
                 bool untouched = old is { Pending: true } && now == old.Before;
@@ -74,6 +92,12 @@ internal sealed class Planner(IValues source, History history, Action<History> s
                     continue;
                 }
                 if (!wanted) { ChangeTo(now, old!.Before, true); continue; }
+                if (now == item.Target && old is { Pending: true })
+                {
+                    ChangeTo(now, now, false);
+                    continue;
+                }
+                if (!Compatible(item, now)) { Note(ActionKind.Skipped, "formato desconhecido"); continue; }
                 if (now == item.Target) { Note(ActionKind.Already, "já configurado"); continue; }
                 if (now != null && (now.Type != item.Target.Type || id.StartsWith("edge") && old == null))
                 {
@@ -88,6 +112,7 @@ internal sealed class Planner(IValues source, History history, Action<History> s
     public List<string> Apply(Preview plan, Choice? choice = null)
     {
         List<string> log = [];
+        var operation = Guid.NewGuid();
         foreach (var change in plan.Changes)
         {
             var item = change.Item;
@@ -103,15 +128,30 @@ internal sealed class Planner(IValues source, History history, Action<History> s
                 }
                 if (source.Enforced(item) || source.Block(item) != null)
                     throw new InvalidOperationException("A disponibilidade do ajuste mudou desde a revisão");
-                if (!change.Restore)
+                if (change.From == change.To)
                 {
-                    history.Changes[item.Id] = new(change.From, item.Target, true);
+                    history.Changes[item.Id] = history.Changes[item.Id] with { Pending = false, Restoring = false };
                     save(history);
+                    log.Add("Conferido · " + item.Title);
+                    continue;
                 }
+                var prior = history.Changes.GetValueOrDefault(item.Id);
+                history.Changes[item.Id] = change.Restore
+                    ? prior! with { Pending = true, Restoring = true }
+                    : new(change.From, item.Target, true, operation);
+                try { save(history); }
+                catch
+                {
+                    if (prior == null) history.Changes.Remove(item.Id);
+                    else history.Changes[item.Id] = prior;
+                    throw;
+                }
+                if (source.Get(item) != change.From || source.Enforced(item) || source.Block(item) != null)
+                    throw new IOException("Estado alterado antes da gravação");
                 source.Put(item, change.To);
                 if (source.Get(item) != change.To) throw new IOException("Gravação não confirmada");
                 if (change.Restore) history.Changes.Remove(item.Id);
-                else history.Changes[item.Id] = new(change.From, item.Target);
+                else history.Changes[item.Id] = new(change.From, item.Target, Operation: operation);
                 save(history);
                 log.Add("OK · " + (change.Restore ? "Restaurado · " : "") + item.Title);
             }

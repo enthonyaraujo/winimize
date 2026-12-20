@@ -16,6 +16,8 @@ internal sealed class UserRegistry : IValues
     }
     public void Put(Setting item, Value? value)
     {
+        if (!Profiles.KnownTarget(item) || !Planner.Compatible(item, value))
+            throw new InvalidDataException("Destino ou valor fora do catálogo de ajustes.");
         if (value == null)
         {
             using var original = Registry.CurrentUser.OpenSubKey(item.Path, true);
@@ -23,7 +25,8 @@ internal sealed class UserRegistry : IValues
             return;
         }
         if (value.Type != item.Target.Type) throw new InvalidDataException("Tipo de dado divergente");
-        using var key = Registry.CurrentUser.CreateSubKey(item.Path);
+        using var key = item.Id.StartsWith("bg.") ? Registry.CurrentUser.OpenSubKey(item.Path, true)
+            ?? throw new IOException("Permissão de segundo plano indisponível") : Registry.CurrentUser.CreateSubKey(item.Path);
         object data = value.Type switch
         {
             "String" => value.Data,
@@ -61,6 +64,7 @@ internal sealed class UserRegistry : IValues
         if (item.Id is "motion" or "glass" && SystemInformation.HighContrast) return "Contraste alto ativo";
         if (item.Id.StartsWith("bg."))
         {
+            if (!Profiles.Available(item)) return "Pacote ausente ou permissão indisponível";
             using var policy = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy");
             if (policy?.GetValueNames().Any(s => s.StartsWith("LetAppsRunInBackground", StringComparison.OrdinalIgnoreCase)) == true)
                 return "Preferência controlada por política da máquina";

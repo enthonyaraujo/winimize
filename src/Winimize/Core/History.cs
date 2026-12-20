@@ -4,10 +4,11 @@ internal sealed record Choice(string Kind, string[] Selected, bool Restore = fal
 {
     internal static readonly string[] Types = ["Conservador", "Personalizado", "Máximo"];
     public static bool Wants(Setting item, int mode, ISet<string> custom, bool restart) =>
-        item.Separate ? restart : mode switch { 0 => item.Id == "edgeStart", 1 => custom.Contains(item.Id), 2 => true, _ => false };
+        item.Separate ? restart : mode switch { 0 => item.Id == "edgeStart", 1 => custom.Contains(item.Id), 2 => !Profiles.Optional(item), _ => false };
 }
 internal sealed class History
 {
+    public string? Owner { get; set; }
     public Dictionary<string, Entry> Changes { get; set; } = new();
     // Keep the original on-disk field so existing backups continue to work.
     [System.Text.Json.Serialization.JsonPropertyName("Profile")]

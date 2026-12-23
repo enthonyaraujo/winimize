@@ -371,7 +371,13 @@ internal sealed partial class MainForm
         string details = string.Join("\r\n", plan.Changes.Select(c => $"{Resource(c.Item)} · {c.Item.Name} · {Display(c.From)} → {Display(c.To)}"));
         if (!Review("Confirmar restauração", details + "\r\n" + string.Join("\r\n", plan.Notes) +
             (Reports.Waiting != null ? "\r\nAlterações cancelam a medição pendente." : ""), "Restaurar")) return;
-        var log = planner.Apply(plan);
+        _ = Run("Restaurando itens…", () => RestoreSelected(plan,idsToRestore));
+        static string Category(Setting s) => s.Id.StartsWith("bg.") ? "Segundo plano" : s.Id.StartsWith("edge") ? "Edge" :
+            s.Id == "restart" ? "Sessão" : "Aparência";
+    }
+    async Task RestoreSelected(Preview plan, HashSet<string> idsToRestore)
+    {
+        var log = await Task.Run(() => planner.Apply(plan));
         if (log.Any(x => x.StartsWith("OK")))
         {
             history.Incomplete = true;
@@ -388,9 +394,6 @@ internal sealed partial class MainForm
         string result = string.Join("\r\n", log.Concat(plan.Notes));
         RecordResult(result);
         Review("Restauração por item", result);
-        Render();
-        static string Category(Setting s) => s.Id.StartsWith("bg.") ? "Segundo plano" : s.Id.StartsWith("edge") ? "Edge" :
-            s.Id == "restart" ? "Sessão" : "Aparência";
     }
     sealed record UndoOption(string Title, string[] Ids);
     static bool SamePlan(Preview a, Preview b) => a.Changes.SequenceEqual(b.Changes) && a.Decisions.Values.SequenceEqual(b.Decisions.Values);

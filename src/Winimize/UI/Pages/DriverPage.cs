@@ -8,9 +8,10 @@ internal sealed partial class MainForm
     void DriverPage()
     {
         Txt("Drivers", 26, 119, 244, 46, 16, Ink, true);
-        Btn("Verificar drivers", 718, 126, 204, () => _ = ReadOnlyJob("Consultando fontes oficiais…", async token =>
+        Btn("Verificar drivers", 718, 126, 204, () => _ = ReadOnlyJob("Identificando dispositivos…", async token =>
         {
             var inventory = await Scripts.Query<Computer>("Drivers", token: token);
+            status.Text = "Consultando fontes oficiais…";
             var result = await Task.Run(() => Vendors.ScanAll(inventory, token), token);
             token.ThrowIfCancellationRequested();
             computer = inventory;

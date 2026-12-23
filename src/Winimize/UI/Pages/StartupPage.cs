@@ -9,6 +9,7 @@ internal sealed partial class MainForm
     void ScanStartup() => _ = ReadOnlyJob("Verificando os programas…", async token =>
     {
         var scan = await Scripts.Query<Launch[]>("Startup", token: token);
+        status.Text = "Lendo o tempo de logon…";
         var metrics = await Task.Run(Logon.Read, token);
         token.ThrowIfCancellationRequested();
         launches = scan;
@@ -168,7 +169,8 @@ internal sealed partial class MainForm
             }
             if (Reports.Waiting?.Id is string pendingId && priorId != pendingId)
                 throw new InvalidOperationException("Existe outra comparação. Revise a seleção novamente.");
-            var changes = planner.Apply(plan);
+            status.Text = "Atualizando a inicialização…";
+            var changes = await Task.Run(() => planner.Apply(plan));
             var result = string.Join("\r\n", changes.Concat(plan.Notes)) + absent;
             if (changes.Any(x => x.StartsWith("OK")))
             {

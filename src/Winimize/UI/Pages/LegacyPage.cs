@@ -135,15 +135,14 @@ internal sealed partial class MainForm
             if (!Review(legacyRestore ? "Confirmar restauração" : "Confirmar seleção",
                 warning + (adminView ? "Todas as contas" : "Sua conta") + " · ajustes persistentes. O efeito depende da versão do Windows. Reinicie se necessário.\r\n\r\n" +
                 summary, legacyRestore ? "Restaurar" : "Aplicar")) return;
-            try
+            _ = Run(legacyRestore ? "Restaurando ajustes…" : "Gravando ajustes…", async () =>
             {
                 if (!SamePlan(plan,Plan(selected))) { Warn("Estado alterado durante a revisão."); return; }
-                var log = engine.Apply(plan);
+                var log = await Task.Run(() => engine.Apply(plan));
                 string result = string.Join("\r\n",log.Concat(plan.Notes));
                 if (!adminView) RecordResult(result);
                 Review("Resultado da gravação",result);
-            }
-            finally { Render(); }
+            });
         }
     }
     internal Form BuildOriginalDialog()

@@ -71,17 +71,18 @@ internal sealed partial class MainForm
             var after = Maximum.Scope(true,enable,history.MaximumId,out _);
             log.AddRange(Maximum.MachineResults(pc,after,result));
         }
+        status.Text = restore ? "Restaurando a conta…" : "Aplicando ajustes da conta…";
         if (account.Changes.Count>0)
         {
             var fresh = Maximum.Scope(false,enable,history.MaximumId,out var writer);
             if (writer==null || !SamePlan(account,fresh))
                 log.Add("Falha · os ajustes da conta mudaram após a revisão. Confira a lista atualizada.");
-            else log.AddRange(writer.Apply(fresh,maximumId:history.MaximumId));
+            else log.AddRange(await Task.Run(() => writer.Apply(fresh,maximumId:history.MaximumId)));
         }
         // Machine policies can supersede per-user preferences. Write only reviewed changes
         // that are still available, using live policy reads after the elevated window closes.
         var actual = planner.Plan(settings,CurrentChoice(restore).Selected.ToHashSet(),restore);
-        if (SamePlan(standard,actual)) log.AddRange(planner.Apply(actual));
+        if (SamePlan(standard,actual)) log.AddRange(await Task.Run(() => planner.Apply(actual)));
         else log.Add("Falha · as preferências do Windows mudaram após a revisão. Revise antes de reaplicar.");
         return log;
     }

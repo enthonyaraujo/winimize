@@ -84,7 +84,7 @@ internal static partial class Reports
             var entry = entries.FirstOrDefault(x => x.Eligible && x.Setting.Id == id);
             var setting = entry?.ActionFor(history) ?? settings.GetValueOrDefault(id);
             if (setting == null) { lines.Add("Alvo ausente ou identidade não confirmada."); continue; }
-            bool same = registry.Get(setting) == setting.Target;
+            bool same = entry == null ? registry.Get(setting) == setting.Target : entry.Enabled == entry.Active(setting.Target);
             lines.Add(setting.Title + (same ? " · valor confirmado" : " · configuração diferente"));
             if (entry == null) continue;
             var observed = logon.At > request.Before.Time && logon.Match(entry, entries) != null;

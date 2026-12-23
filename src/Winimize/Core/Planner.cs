@@ -65,9 +65,9 @@ internal sealed class Planner(IValues source, History history, Action<History> s
         {
             Span<byte> bytes = stackalloc byte[12];
             return Convert.TryFromBase64String(value.Data, bytes, out var size) && size == 12 &&
-                BitConverter.ToUInt32(bytes) is 0 or 1 or 2 or 3;
+                BitConverter.ToUInt32(bytes) is 0 or 1 or 2 or 3 or 6 or 7;
         }
-        return value.Data is "0" or "1";
+        return value.Data is "0" or "1" || item.Id.StartsWith("startup.package.") && value.Data == "2";
     }
     public Preview Plan(IEnumerable<Setting> items, ISet<string> desired, bool restoreAll = false)
     {

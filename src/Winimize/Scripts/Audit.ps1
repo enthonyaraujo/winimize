@@ -1,5 +1,5 @@
 $ErrorActionPreference='SilentlyContinue'
-$names='SysMain TrkWks InventorySvc dptftcs DoSvc DPS WdiServiceHost WdiSystemHost PcaSvc whesvc DusmSvc CDPSvc WerSvc wercplsupport MapsBroker PhoneSvc RetailDemo wisvc WpcMonSvc WalletService cplspcon'.Split(' ')
+$names='SysMain TrkWks InventorySvc dptftcs DoSvc DPS WdiServiceHost WdiSystemHost PcaSvc whesvc DusmSvc CDPSvc WerSvc wercplsupport MapsBroker PhoneSvc RetailDemo wisvc WpcMonSvc WalletService cplspcon MicrosoftEdgeElevationService edgeupdate edgeupdatem WSearch RmSvc lfsvc'.Split(' ')
 $services=Get-CimInstance Win32_Service
 $first=@{}
 Get-Process | ForEach-Object {if($_.CPU -ne $null){$first[$_.Id]=@($_.StartTime,$_.CPU)}}

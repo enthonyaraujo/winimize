@@ -21,7 +21,7 @@ function Test-LocalPath($p){
         return $true
     }catch{return $false}
 }
-function Add-Entry($name,$origin,$raw,$owner,$folder=$false,$argsText='',$declaredState=$null){
+function Add-Entry($name,$origin,$raw,$owner,$folder=$false,$argsText='',$declaredState=$null,$source='',$actions=$null){
     $raw=[Environment]::ExpandEnvironmentVariables([string]$raw).Trim()
     $path=''
     if($raw -match '^"([^"]+)"\s*(.*)$'){$path=$Matches[1];$argsText=$Matches[2]}
@@ -58,21 +58,43 @@ function Add-Entry($name,$origin,$raw,$owner,$folder=$false,$argsText='',$declar
             $flag=if($null -eq $approved){2}elseif($approved -is [byte[]] -and $approved.Length -eq 12){[BitConverter]::ToUInt32($approved,0)}else{-1}
             if($flag -in 0,1,2,3,6,7){
                 $enabled=($flag -band 1) -eq 0
-                if($fingerprint -and $flag -in 0,1,2,3){
+                if($name -and $name.Length -lt 256){
                     $eligible=$true
                     $state=if($enabled){'Ativada'}else{'Desativada'}
-                }elseif($fingerprint){$state='Preferência gerenciada pelo Windows'}
+                }
             }
         }catch{$state='Não foi possível consultar a preferência'}
     }
-    if($origin -eq 'Tarefa' -or $origin -eq 'Pacote'){$enabled=$declaredState}
-    $key=if($path -and $owner){"$owner|$($path.ToLowerInvariant())|$argsText"}else{''}
-    $rows.Add([pscustomobject]@{Name=[string]$name; Origin=$origin; Key=$key; State=$state; Eligible=$eligible; Folder=$folder; Path=$path; Publisher=$publisher; Signer=$fingerprint; Enabled=$enabled})
+    if($origin -in 'Tarefa','Pacote' -or $origin -like 'RunOnce *'){
+        $enabled=$declaredState
+        $eligible=($null -ne $enabled -and $source.Length -gt 0)
+        if($eligible){$state=if($enabled){'Ativada'}else{'Desativada'}}
+    }
+    $key=if($path -and $owner){"$owner|$($path.ToLowerInvariant())|$argsText"}else{"$owner|$raw|$argsText"}
+    if($origin -eq 'Tarefa' -and $actions.Count -gt 1){
+        $key+='|'+($actions | Select-Object Execute,Arguments,WorkingDirectory,ClassId | ConvertTo-Json -Compress)
+    }
+    $rows.Add([pscustomobject]@{Name=[string]$name; Origin=$origin; Key=$key; State=$state; Eligible=$eligible; Folder=$folder; Path=$path; Publisher=$publisher; Signer=$fingerprint; Enabled=$enabled; Source=$source})
 }
 foreach($root in 'HKCU','HKLM','WOW6432Node'){
     $loc=if($root -eq 'WOW6432Node'){'HKLM:\SOFTWARE\WOW6432Node'}else{"$root" + ':\Software'}
-    $once=Get-Item "$loc\Microsoft\Windows\CurrentVersion\RunOnce" -ErrorAction SilentlyContinue
-    if($once){foreach($name in $once.GetValueNames()){Add-Entry $name "RunOnce $root" $once.GetValue($name) $sid}}
+    $oncePath="$loc\Microsoft\Windows\CurrentVersion\RunOnce"
+    $once=Get-Item $oncePath -ErrorAction SilentlyContinue
+    $held=Get-Item "$oncePath\Winimize.Disabled" -ErrorAction SilentlyContinue
+    foreach($key in @($once,$held)){
+        if(!$key){continue}
+        foreach($name in $key.GetValueNames()){
+            $active=$key -eq $once
+            $conflict=$once -and $held -and $name -in $once.GetValueNames() -and $name -in $held.GetValueNames()
+            if($conflict -and !$active){continue}
+            $value=$key.GetValue($name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $source=''
+            if(!$conflict -and $name -and $value -is [string] -and $value.Length){
+                $source=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::Unicode.GetBytes($value)))
+            }
+            Add-Entry $name "RunOnce $root" $value $sid $false '' $active $source
+        }
+    }
     $reg=Get-Item "$loc\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue
     if($reg){
         foreach($name in $reg.GetValueNames()){
@@ -88,16 +110,14 @@ foreach($folder in 'Startup','CommonStartup'){
         Add-Entry $f.Name $(if($folder -eq 'Startup'){'Pasta'}else{'Pasta comum'}) $link.TargetPath $sid $true $link.Arguments
     }
 }
-if($env:WINOPT_SELECTION -eq 'editable'){
-    ConvertTo-Json -InputObject @($rows.ToArray()) -Compress
-    return
-}
 foreach($task in Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object {$_.TaskPath -notlike '\Microsoft\*' -and $_.Triggers.CimClass.CimClassName -contains 'MSFT_TaskLogonTrigger'}){
     $owner=$task.Principal.UserId
     if($owner -eq [Security.Principal.WindowsIdentity]::GetCurrent().Name){$owner=$sid}
     $triggers=@($task.Triggers | Where-Object {$_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $_.Enabled -ne $false})
-    $active=($task.State -ne 'Disabled' -and $task.Settings.Enabled -ne $false -and $triggers.Count -gt 0)
-    foreach($a in $task.Actions){Add-Entry $task.TaskName 'Tarefa' $a.Execute $owner $false $a.Arguments $active}
+    $active=if($triggers.Count -gt 0){$task.State -ne 'Disabled' -and $task.Settings.Enabled -ne $false}else{$null}
+    $a=$task.Actions[0]
+    $source=$task.TaskPath+$task.TaskName
+    Add-Entry $task.TaskName 'Tarefa' $a.Execute $owner $false $a.Arguments $active $source $task.Actions
 }
 foreach($app in Get-AppxPackage -ErrorAction SilentlyContinue){
     try{
@@ -105,7 +125,8 @@ foreach($app in Get-AppxPackage -ErrorAction SilentlyContinue){
         foreach($entry in $manifest.SelectNodes("//*[local-name()='StartupTask']")){
             $stamp=Get-ItemPropertyValue -LiteralPath "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\$($app.PackageFamilyName)\$($entry.TaskId)" -Name State -ErrorAction SilentlyContinue
             $active=if($null -ne $stamp -and $stamp -in 0,1,2,3,4){$stamp -in 2,4}else{$null}
-            Add-Entry "$($app.Name) · $($entry.TaskId)" 'Pacote' '' $sid $false '' $active
+            $source=if($stamp -in 0,1,2 -and $null -ne $stamp -and $entry.TaskId -match '^[^\\/]+$'){"$($app.PackageFamilyName)\$($entry.TaskId)"}else{''}
+            Add-Entry "$($app.Name) · $($entry.TaskId)" 'Pacote' '' $sid $false '' $active $source
         }
     }catch{}
 }

@@ -52,7 +52,7 @@ echo.
 echo ==============================================================================
 echo [MODULO JOGOS] 1. Desativando servicos desnecessarios do Windows...
 echo ==============================================================================
-set "SERVICES=SysMain TrkWks InventorySvc dptftcs DoSvc DPS WdiServiceHost WdiSystemHost PcaSvc whesvc DusmSvc CDPSvc WerSvc wercplsupport MapsBroker PhoneSvc RetailDemo wisvc WpcMonSvc WalletService cplspcon"
+set "SERVICES=SysMain TrkWks InventorySvc dptftcs DoSvc DPS WdiServiceHost WdiSystemHost PcaSvc whesvc DusmSvc CDPSvc WerSvc wercplsupport MapsBroker PhoneSvc RetailDemo wisvc WpcMonSvc WalletService cplspcon MicrosoftEdgeElevationService edgeupdate edgeupdatem WSearch RmSvc lfsvc"
 
 for %%s in (%SERVICES%) do (
     sc query "%%s" >nul 2>&1
@@ -345,7 +345,15 @@ for %%s in (%AUTO_SERVICES%) do (
     )
 )
 
-set "MANUAL_SERVICES=WdiServiceHost WdiSystemHost WerSvc wercplsupport PhoneSvc RetailDemo wisvc WpcMonSvc WalletService"
+for %%s in (edgeupdate WSearch) do (
+    sc query "%%s" >nul 2>&1
+    if !errorlevel! equ 0 (
+        sc config "%%s" start= delayed-auto >nul 2>&1
+        sc start "%%s" >nul 2>&1
+    )
+)
+
+set "MANUAL_SERVICES=WdiServiceHost WdiSystemHost WerSvc wercplsupport PhoneSvc RetailDemo wisvc WpcMonSvc WalletService MicrosoftEdgeElevationService edgeupdatem RmSvc lfsvc"
 for %%s in (%MANUAL_SERVICES%) do (
     sc query "%%s" >nul 2>&1
     if !errorlevel! equ 0 (

@@ -178,9 +178,9 @@ internal static class Test
         var user = Maximum.Targets(false,true,owner,history);
         var widgets = Profiles.Items.Single(s=>s.Id=="widgets");
         var all = pc.Concat(user).Append(widgets).ToArray();
-        Check(all.Length==87 && LegacyCatalog.Items.All(row=>all.Count(s=>
+        Check(all.Length==93 && LegacyCatalog.Items.All(row=>all.Count(s=>
             s.Path.Equals(row.Setting.Path,StringComparison.OrdinalIgnoreCase) && s.Name==row.Setting.Name &&
-            s.Target==row.Setting.Target && Maximum.Machine(s)==row.Machine)==1),"Máximo cobre todos os 87 destinos sem duplicar Widgets");
+            s.Target==row.Setting.Target && Maximum.Machine(s)==row.Machine)==1),"Máximo cobre todos os 93 destinos sem duplicar Widgets");
         Check(pc.All(Maximum.Machine) && user.All(Maximum.Account) && Maximum.Standard(widgets),
             "Máximo separa conta, máquina e preferências comuns");
         var manual = pc.First(x=>x.Name=="AllowCloudSearch");
@@ -220,7 +220,7 @@ internal static class Test
         var rows = LegacyCatalog.Items;
         // A new command in any script needs review even when the number of registry values is unchanged.
         string[] reviewed = [
-            "03633A37DFA84A915F39EEDE6A7A72FCCDCDC0D7A9D00B674126A3BA37D576BD",
+            "E086341BDB7E377C8A0859C687B2C1B3A254556CAFFFDFE76DD45F8686D87DEE",
             "122837889820E683A210F7B6A542E795E22E0DD5555136B9781DB9BC945FC6FD",
             "2956B62DC050E25EE35DB1BF9694187449CD41510C0F6F18DABCB990D98A08A9"];
         for (int i=0;i<reviewed.Length;i++)
@@ -243,24 +243,24 @@ internal static class Test
             integral.Split('\n').Count(line=>line.StartsWith("reg add "))==66,
             "integral monitora o retorno dos cinco comandos e inclui os 66 valores originais");
         var audit = MaximumLegacy.Verify(r=>r.Setting.Target,_=>1);
-        Check(audit.Count==1 && audit[0].Contains("87/87"),"auditoria completa em memória");
+        Check(audit.Count==1 && audit[0].Contains("93/93"),"auditoria completa em memória");
         audit = MaximumLegacy.Verify(r=>r.Setting.Name=="TaskbarDa" ? null : r.Setting.Target,s=>s.Name=="DoSvc" ? 4u : 1u);
-        Check(audit.Count==3 && audit[0].Contains("85/87") && audit.Any(x=>x.Contains("TaskbarDa")) &&
+        Check(audit.Count==3 && audit[0].Contains("91/93") && audit.Any(x=>x.Contains("TaskbarDa")) &&
             audit.Any(x=>x.Contains("DoSvc")),"auditoria detecta Widgets ausente e serviço ainda ativo");
         int adds = bat.Split(":RESTAURAR_TUDO")[0].Split('\n').Count(x=>x.StartsWith("reg add "));
         Check(rows.Count(x=>x.Module!="Serviços") == adds && rows.Select(x=>x.Setting.Id).Distinct().Count() == rows.Length, "cobertura de todos os reg add dos módulos do BAT");
         Check(rows.Count(x=>x.Module=="GPEDIT")==47 && rows.Count(x=>x.Source.Contains("PowerShell"))==44,
             "GPEDIT · 47 valores do BAT e 44 do PowerShell");
         Check(LegacyCatalog.Read(LegacyCatalog.Files[2]).Contains("otimizar_gpedit.ps1") && LegacyCatalog.Read("README.md").Contains("Otimizador_Gamer.bat"), "launcher e documentação originais incorporados");
-        Check(LegacyCatalog.Services.Length == 21 && LegacyCatalog.Services.Contains("DoSvc") && bat.Contains(LegacyTools.High), "serviços e energia do BAT");
+        Check(LegacyCatalog.Services.Length == 27 && ("DoSvc MicrosoftEdgeElevationService edgeupdate edgeupdatem WSearch RmSvc lfsvc").Split(' ').All(name=>LegacyCatalog.Services.Contains(name)) && bat.Contains(LegacyTools.High), "serviços e energia do BAT");
         Check(LegacyTools.Schemes.All(id=>bat.Contains("/setactive "+id)) && LegacyTools.SelectPlan(LegacyTools.Schemes.Reverse())==LegacyTools.Schemes[0]
             && LegacyTools.SelectPlan([LegacyTools.High])==LegacyTools.High && LegacyTools.SelectPlan(["inexistente"])==null,"ordem dos três planos originais e ausência de plano compatível");
-        Check(rows.Length==87 && rows.Count(r=>r.Module=="Jogos")==19 && rows.Count(r=>r.Module=="Serviços")==21 &&
+        Check(rows.Length==93 && rows.Count(r=>r.Module=="Jogos")==19 && rows.Count(r=>r.Module=="Serviços")==27 &&
             rows.All(x=>LegacyValues.Restriction(x.Setting,x.Machine,false,null)==null && LegacyCatalog.Valid(x.Setting,x.Setting.Target)),
-            "87 ajustes individuais com destino e tipo conferidos");
+            "93 ajustes individuais com destino e tipo conferidos");
         Check(LegacyCatalog.Services.All(name=>LegacyServices.Check(name,3,false,true)==null) &&
             LegacyServices.Check("desconhecido",3,false,true)!=null && LegacyServices.Check("PhoneSvc",3,false,false)!=null &&
-            LegacyServices.Check("MapsBroker",2,true,true)!=null,"21 serviços conhecidos e verificações de compatibilidade");
+            LegacyServices.Check("MapsBroker",2,true,true)!=null,"27 serviços conhecidos e verificações de compatibilidade");
         Check(rows.Where(x=>x.Setting.Name is "AutoDownload" or "AUOptions" or "LoggingDisabled" or "SvcHostSplitThresholdInKB").All(x=>x.Advanced), "atualizações, logs e isolamento sinalizados");
         Check(OriginalScripts.Sources(OriginalScript.Menu).SequenceEqual(["Otimizador_Gamer.bat"]) &&
             OriginalScripts.Sources(OriginalScript.Policies).SequenceEqual(["executar_otimizar_gpedit.bat","otimizar_gpedit.ps1"]),
@@ -386,6 +386,13 @@ internal static class Test
         if (args.Contains("--measure")) Measure(args.Contains("--soak"));
         if (args.Contains("--ui")) Screens();
         SynchronizationContext.SetSynchronizationContext(null);
+        if (args.Contains("--startup-readonly"))
+        {
+            var scanned = Scripts.Query<Launch[]>("Startup").GetAwaiter().GetResult();
+            var source = new StartupValues(scanned);
+            foreach (var entry in scanned.Where(x => x.Eligible))
+                Check(entry.Active(source.Get(entry.Setting)) == entry.Enabled, "leitura de inicialização · " + entry.Origin);
+        }
         if (args.Contains("--survey")) Survey().GetAwaiter().GetResult();
         if (args.Contains("--local")) LocalQueries().GetAwaiter().GetResult();
         if (args.Contains("--lenovo"))
@@ -517,7 +524,7 @@ internal static class Test
         var logon = new Logon(DateTime.Now,Logon.Parse(Xml(xml)),[]);
         var launch = new Launch("Exemplo","Run","chave","Opcional",true,false,@"C:\Test.exe","Empresa","abc");
         Check(logon.Match(launch,[launch])?.Rank == 3 && logon.Match(launch,[launch,launch]) == null, "logon com origem ambígua");
-        foreach (byte flag in new byte[]{0,1,2,3})
+        foreach (byte flag in new byte[]{0,1,2,3,6,7})
         {
             var bytes = new byte[12]; bytes[0] = flag; bytes[7] = 23;
             var originalState = new Value("Binary",Convert.ToBase64String(bytes));
@@ -533,6 +540,21 @@ internal static class Test
             planner.Apply(planner.Plan([updated.ActionFor(backup)],new HashSet<string>(),true));
             Check(registry.Get(toggle) == originalState && backup.Changes.Count == 0, $"restaura bytes da inicialização {flag}");
         }
+        var sources = new[] {"Run","Pasta","Pasta comum","HKLM","WOW6432Node","Tarefa","Pacote","RunOnce HKCU","RunOnce HKLM","RunOnce WOW6432Node"}
+            .Select(origin => launch with { Origin = origin, Folder = origin.StartsWith("Pasta"), Enabled = true,
+                Source = origin == "Tarefa" ? @"\Teste" : @"Empresa\Login" }).ToArray();
+        Check(sources.Select(x=>x.Setting.Id).Distinct().Count()==sources.Length &&
+            sources[4].Setting.Path.EndsWith(@"\Run32"), "origens homônimas independentes e Run32");
+        var mixed = new Fake();
+        var copies = new History();
+        var batch = new Planner(mixed,copies,_=>{});
+        foreach (var x in sources.Where(x=>x.Setting.Target.Type=="DWord"))
+            mixed.Values[x.Setting.Id] = Value.Dword(x.Origin=="Pacote" ? 2 : 1);
+        var targets = sources.Select(x=>x.Setting).ToArray();
+        batch.Apply(batch.Plan(targets,targets.Select(s=>s.Id).ToHashSet()));
+        Check(sources.All(x=>x.Active(mixed.Get(x.Setting))==false),"desativação em lote de origens diferentes");
+        batch.Apply(batch.Plan(targets,new HashSet<string>(),true));
+        Check(copies.Changes.Count==0 && sources.All(x=>x.Active(mixed.Get(x.Setting))==true),"restauração de todas as origens");
         Check(Launch.IsEnabled(new Value("Binary","AQ==")) == null, "estado inválido não vira desativado");
         Check(!launch.Matches(launch with { Signer="outro" }) && !launch.Matches(launch with { Eligible=false }), "mudança de assinatura e elegibilidade");
         try { Logon.Parse(Xml("<!DOCTYPE StartupData><StartupData/>")); Check(false,"DTD"); }
@@ -723,6 +745,11 @@ internal static class Test
                 Check(grid.Items[0].SubItems[5].Text == "Desativar" && grid.Items[1].SubItems[5].Text == "Ativar", "ações conforme o estado");
                 grid.Items[1].Checked = true;
                 Check(grid.CheckedItems.Count == 0, "origem não elegível não pode ser marcada");
+                var all = content.Controls.OfType<Button>().Single(b=>b.Text=="Marcar todos");
+                all.PerformClick();
+                Check(grid.CheckedItems.Count==1 && grid.Items[0].Checked, "marcar apenas entradas ativas editáveis");
+                all.PerformClick();
+                Check(grid.CheckedItems.Count==0,"limpar seleção de inicialização");
             }
             if (name == "apps")
             {
@@ -765,10 +792,10 @@ internal static class Test
                     Check(delivery.SubItems[1].Text=="Protegido" && delivery.SubItems[2].Text==Planner.ProtectionReason,
                         "DoSvc protegido em início manual é preservado na prévia real");
                 var choice = (Choice)typeof(MainForm).GetMethod("CurrentChoice",flags)!.Invoke(f,[false])!;
-                Check(grid.Items.Cast<ListViewItem>().Count(row=>row.Tag is LegacyItem x && x!=Delivery.Policy)==86 &&
+                Check(grid.Items.Cast<ListViewItem>().Count(row=>row.Tag is LegacyItem x && x!=Delivery.Policy)==92 &&
                     choice.Selected.Contains("widgets") && Maximum.Extras.All(x=>choice.Selected.Contains(x.Setting.Id)),
-                    "tela e escolha do Máximo incluem os 87 itens dos scripts");
-                Check(content.Controls.OfType<Label>().Any(label=>label.Text.Contains("87 ajustes")),
+                    "tela e escolha do Máximo incluem os 93 itens dos scripts");
+                Check(content.Controls.OfType<Label>().Any(label=>label.Text.Contains("93 ajustes")),
                     "Máximo avisa sobre serviços e atualizações antes de aplicar");
                 var current = (Preview)typeof(MainForm).GetMethod("CurrentPlan",flags)!.Invoke(f,[false])!;
                 using var maximum = f.MaximumDialog(current);

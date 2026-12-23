@@ -11,7 +11,7 @@ O painel exige permissão de administrador. Ao abrir o executável, o próprio W
 
 ### Scripts originais e políticas
 
-Entre em **Otimização → Scripts originais e políticas**. O catálogo confere os 66 destinos de Registro do BAT, identifica os 44 compartilhados com o PowerShell e lê a lista de 21 serviços. Os botões GPEDIT, Jogos e Serviços levam à primeira linha de cada grupo sem marcar itens.
+Entre em **Otimização → Scripts originais e políticas**. O catálogo confere os 66 destinos de Registro do BAT, identifica os 44 compartilhados com o PowerShell e lê a lista de 27 serviços. Os botões GPEDIT, Jogos e Serviços levam à primeira linha de cada grupo sem marcar itens.
 
 1. Confira o alcance, valor atual e efeito. **Ausente** indica falta do valor ou serviço consultado. **Já configurado** indica que o valor coincide com o alvo. **Aplicado** indica uma alteração registrada pelo Winimize. Use **Detalhes** para conferir o endereço, o valor original do script e eventuais restrições.
 2. Marque as opções da conta ou use **Marcar todos** para selecionar os itens disponíveis nos três grupos do escopo aberto. Para mudar o PC, abra **PC como admin** e escolha os itens nessa janela. Domínio ou gestão MDM detectada, falhas nessa consulta e políticas divergentes restringem a edição. Confira em especial os itens em âmbar, que podem afetar a segurança, as atualizações e a estabilidade.
@@ -21,7 +21,7 @@ Entre em **Otimização → Scripts originais e políticas**. O catálogo confer
 | --- | --- |
 | GPEDIT | Grava e confere valores no Registro como os originais. A edição do Windows pode ignorar uma chave. A gravação não edita arquivos Registry.pol nem comprova o efeito em gpedit.msc. Atualizar diretivas é uma operação separada que também pode reaplicar outras políticas. |
 | Jogos | Os 19 ajustes incluem HAGS, acessibilidade, rede, prioridades e agrupamento de serviços. Os parâmetros dependem da versão do Windows e do hardware. Não há garantia de ganho de desempenho. |
-| Serviços | A tabela permite revisar os 21 serviços e alterar o tipo de início. Não encerra serviços ativos. Dependentes, início especial, ausência ou falta de acesso podem impedir a mudança. A restauração recupera o tipo de início salvo. |
+| Serviços | A tabela permite revisar os 27 serviços e alterar o tipo de início. Não encerra serviços ativos. Dependentes, início especial, ausência ou falta de acesso podem impedir a mudança. A restauração recupera o tipo de início salvo. |
 | Energia e limpeza | Revise temporários no utilitário do Windows. No modo administrativo, há controles separados para plano de energia, hibernação, DNS e atualização de diretivas. Plano e hibernação têm restauração própria. A limpeza, o descarte do cache DNS e o reprocessamento de diretivas não têm desfazer. |
 
 #### Execução integral dos arquivos
@@ -45,17 +45,19 @@ Depois de exibir a janela, o aplicativo consulta o hardware, a capacidade e o es
 | --- | --- |
 | Conservador | Solicita ao Edge que dispense o pré-carregamento. A abertura inicial pode demorar mais. |
 | Personalizado | Permite selecionar os ajustes individualmente, incluindo efeitos visuais e permissões de segundo plano conhecidas. |
-| Máximo | Mantém os ajustes de Edge, Widgets, aparência e segundo plano e inclui as 47 políticas, 19 configurações de jogos e 21 serviços do catálogo. Widgets já faz parte dos ajustes da conta e aparece uma única vez. |
+| Máximo | Mantém os ajustes de Edge, Widgets, aparência e segundo plano e inclui as 47 políticas, 19 configurações de jogos e 27 serviços do catálogo. Widgets já faz parte dos ajustes da conta e aparece uma única vez. |
 
 **Antes de aplicar o Máximo**, confira **Ver detalhes**. O tipo pode atrasar correções do Windows e da Store, reduzir o isolamento de serviços, interromper recursos de acessibilidade e afetar o controle parental. A lista distingue mudanças na conta e no PC, valores existentes e restrições.
 
 Em **Aplicar Máximo**, escolha **Integral** para incluir a opção 1 do BAT. **Só ajustes** mantém o comportamento anterior. A etapa de ajustes do Winimize altera o tipo de início dos serviços sem encerrar processos e registra o que puder restaurar.
 
-**Integral** executa em seguida os módulos de jogos, políticas e limpeza, inclusive se os 87 valores já estiverem configurados. Tenta parar e desativar os 21 serviços, ativar um dos três planos de energia, modificar TCP em todas as interfaces, adicionar uma exclusão de steamapps ao Defender, gravar os valores do BAT inclusive sobre políticas locais existentes, atualizar diretivas, desligar a hibernação, apagar temporários e limpar o DNS. Os 44 valores do PowerShell estão incluídos nas políticas do BAT.
+Os seis serviços adicionais são `MicrosoftEdgeElevationService`, `edgeupdate`, `edgeupdatem`, `WSearch`, `RmSvc`, `lfsvc`. Desativá-los pode impedir atualizações do Edge e afetar indexação, modo avião e localização. Só ajustes preserva serviços com DelayedAutoStart ativo.
+
+**Integral** executa em seguida os módulos de jogos, políticas e limpeza, inclusive se os 93 valores já estiverem configurados. Tenta parar e desativar os 27 serviços, ativar um dos três planos de energia, modificar TCP em todas as interfaces, adicionar uma exclusão de steamapps ao Defender, gravar os valores do BAT inclusive sobre políticas locais existentes, atualizar diretivas, desligar a hibernação, apagar temporários e limpar o DNS. Os 44 valores do PowerShell estão incluídos nas políticas do BAT.
 
 A exclusão da Steam reduz a proteção nessa pasta. A limpeza é permanente e ignora links, pastas inacessíveis e arquivos em uso que o Windows bloquear. Cada confirmação integral repete essas operações. **Restaurar** só recupera mudanças registradas pelo Winimize. Faça backup antes de aplicar. Em computadores gerenciados ou de gerenciamento indeterminado, a execução integral fica bloqueada.
 
-A contagem final compara os 66 valores do Registro e os 21 serviços com os destinos originais. Um serviço precisa estar desativado e parado. A contagem não mede as operações adicionais, como a alteração das interfaces de rede ou a exclusão da Steam.
+A contagem final compara os 66 valores do Registro e os 27 serviços com os destinos originais. Um serviço precisa estar desativado e parado. A contagem não mede as operações adicionais, como a alteração das interfaces de rede ou a exclusão da Steam.
 
 Quando o Windows protege um serviço em execução, a prévia indica **Protegido** e mantém o tipo de início. Uma restauração impedida por proteção continua sinalizada.
 
@@ -84,11 +86,11 @@ Em **Personalizado**, Copilot, Microsoft 365 Copilot, Teams e Clipchamp podem ap
 
 ### Inicialização e diagnóstico
 
-As entradas de Run, atalhos e tarefas de logon visíveis podem repetir executável e argumentos. A comparação é uma pista para revisar a origem. Só entradas opcionais reconhecidas da conta atual permitem desativação individual. Confira o resultado no próximo logon. Em Inicialização, entradas de terceiros desconhecidas, serviços e tarefas são apenas inventariados.
+A lista inclui Run, Run32, atalhos pessoais e comuns, tarefas de logon e pacotes. Programas com o mesmo caminho podem iniciar por mais de uma origem. Confira cada linha em **Detalhes**. A editora reconhecida é informativa.
 
-Ao abrir **Inicialização**, a lista é consultada automaticamente. Em **Inicialização** aparece o estado para o próximo logon. Use **Ativar** ou **Desativar** na linha, ou selecione o programa e pressione Enter. Confira a prévia e confirme. A ação inversa restaura o estado original salvo pelo Winimize. Para desativar várias entradas elegíveis, marque as caixas. Use **Atualizar lista** após mudar uma opção fora do aplicativo.
+Ao abrir **Inicialização**, a lista é consultada automaticamente. Em **Inicialização** aparece o estado para o próximo logon. Use **Ativar** ou **Desativar** na linha, ou selecione o programa e pressione Enter. Confira a prévia e confirme. A ação inversa restaura o estado original salvo pelo Winimize. Para desativar várias entradas, marque as caixas ou use **Marcar todos**. A seleção inclui apenas entradas ativas editáveis. Confira os nomes e as origens antes de confirmar. Use **Restaurar** para recuperar as preferências salvas. Use **Atualizar lista** após mudar uma opção fora do aplicativo.
 
-A consulta inclui também entradas temporárias e tarefas declaradas em pacotes. A presença de uma declaração não comprova execução. As novas origens são informativas. Para alterar uma entrada, o Winimize verifica entre outros critérios a assinatura, a editora esperada e a origem na conta atual. Se não puder confirmar o destino, use **Configurações**. As entradas de terceiros começam desmarcadas nos três tipos.
+HKLM, WOW6432Node e atalhos comuns afetam o computador. Desativar uma tarefa afeta todos os seus gatilhos e pode interromper atualizações. Desativar SecurityHealth pode ocultar avisos de segurança. Entradas temporárias RunOnce ficam na subchave Winimize.Disabled da mesma origem até a reativação, o que pode interromper instalações. O Winimize mantém em consulta estados desconhecidos ou controlados por política. O Windows pode negar alterações. Nenhuma entrada vem marcada.
 
 O impacto do logon usa o registro local StartupInfo quando acessível e com associação única. **Detalhes** mostra a data e o custo observado. Um traço indica dado ausente ou ambíguo. A coluna de RAM mostra o maior processo ativo com o mesmo caminho, em MiB. O programa pode ter sido aberto manualmente. Desativar a entrada não encerra aplicativos. Revise o efeito no próximo logon. Em **Detalhes**, veja o caminho e a editora e confira a ação disponível.
 

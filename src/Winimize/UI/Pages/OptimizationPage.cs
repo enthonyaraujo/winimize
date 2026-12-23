@@ -44,7 +44,7 @@ internal sealed partial class MainForm
         {
             preview = CurrentPlan();
             var extra = Maximum.Ordered(preview).ToArray();
-            notice.Text = mode==2 ? "87 ajustes + opção 1 do BAT. Integral pode parar serviços, restringir atualizações, apagar temporários e alterar o Defender." :
+            notice.Text = mode==2 ? "93 ajustes + opção 1 do BAT. Integral pode parar serviços, restringir atualizações, apagar temporários e alterar o Defender." :
                 extra.Length>0 ? "A troca desfaz as alterações do Máximo nesta conta e no PC. Confira as restrições e os detalhes." :
                 "Nenhum aplicativo será removido. Defender, atualizações, serviços e programas de inicialização serão mantidos.";
             notice.ForeColor = extra.Length>0 ? Alert : Soft;

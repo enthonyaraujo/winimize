@@ -1,5 +1,12 @@
 # Histórico do Winimize
 
+## 1.4.0
+
+- **Inicialização** permite ativar e desativar programas da conta e do computador, atalhos, tarefas de logon e entradas de pacotes. Use **Marcar todos** para revisar as entradas ativas editáveis antes de confirmar. **Restaurar** recupera as preferências salvas.
+- **Máximo** passa a incluir 93 ajustes, com 27 serviços. Entram três serviços do Edge, Windows Search, gerenciamento de rádio e geolocalização.
+
+**Antes de aplicar** — Desativar uma tarefa afeta todos os seus gatilhos. Pausar RunOnce pode interromper instalações. Desativar serviços do Edge pode impedir atualizações de segurança. O Windows pode recusar alterações.
+
 ## 1.3.2
 
 ### Novidades

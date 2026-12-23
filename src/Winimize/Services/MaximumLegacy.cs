@@ -3,13 +3,13 @@ namespace Winimize;
 internal static class MaximumLegacy
 {
     internal const string Warning =
-        "Integral executa a opção 1 do BAT após os ajustes do Winimize. Pode sobrescrever políticas locais, restringir atualizações e tentar parar e desativar os 21 serviços, inclusive os marcados como protegidos. O Windows pode recusar.\r\n\r\n" +
+        "Integral executa a opção 1 do BAT após os ajustes do Winimize. Pode sobrescrever políticas locais, restringir atualizações e tentar parar e desativar os 27 serviços, inclusive os marcados como protegidos. Pode impedir atualizações do Edge e afetar busca, modo avião e localização. O Windows pode recusar.\r\n\r\n" +
         "Tenta excluir a pasta steamapps da verificação do Defender, reduzindo a proteção dos arquivos nessa pasta. Apaga temporários do usuário e do Windows permanentemente. Feche os demais programas.\r\n\r\n" +
         "Também aplica o plano de energia do BAT, ajustes TCP em todos os adaptadores, gpupdate /force, desativação da hibernação e limpeza do DNS. Os 44 valores do PowerShell já estão no BAT.\r\n\r\n" +
         "Restaurar só recupera os ajustes registrados pelo Winimize. As operações adicionais do BAT não têm cópia automática. Cada execução integral repete a limpeza.";
 
     internal static readonly string[] Actions = [
-        "Parar e desativar os 21 serviços", "Ativar plano de alto desempenho",
+        "Parar e desativar os 27 serviços", "Ativar plano de alto desempenho",
         "Ajustar TCP em todos os adaptadores", "Excluir steamapps da análise do Defender, se existir",
         "Reaplicar os valores do BAT, inclusive políticas divergentes", "Atualizar diretivas com gpupdate /force",
         "Desligar hibernação e inicialização rápida", "Apagar temporários da conta e do Windows", "Limpar cache DNS"

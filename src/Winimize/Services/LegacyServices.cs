@@ -8,6 +8,11 @@ internal static class LegacyServices
 {
     internal static string? Impact(string name) => name switch
     {
+        "MicrosoftEdgeElevationService" => "Pode impedir operações do Edge que exigem privilégios elevados.",
+        "edgeupdate" or "edgeupdatem" => "Pode impedir atualizações automáticas e correções de segurança do Edge.",
+        "WSearch" => "Interrompe a indexação e pode tornar a pesquisa de arquivos e emails mais lenta.",
+        "RmSvc" => "Pode afetar o modo avião e os controles de rádio sem fio.",
+        "lfsvc" => "Pode impedir o uso da localização por aplicativos.",
         "SysMain" => "Pode aumentar o tempo de abertura de programas e do Windows.",
         "TrkWks" => "Pode impedir a atualização de links para arquivos movidos.",
         "InventorySvc" => "Pode afetar inventário de aplicativos e verificações de compatibilidade.",

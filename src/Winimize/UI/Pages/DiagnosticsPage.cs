@@ -18,7 +18,7 @@ internal sealed partial class MainForm
         • Restringir atualizações pode impedir correções.
         • Desativar serviços em lote pode afetar diagnósticos e dispositivos.
 
-        Máximo inclui os 21 serviços e altera apenas o tipo de início. Scripts originais permite a revisão individual.
+        Máximo inclui os 27 serviços e altera apenas o tipo de início. Scripts originais permite a revisão individual.
 
         """;
     DateTime[] cpuPeaks = [];
@@ -68,6 +68,6 @@ internal sealed partial class MainForm
         Row(Symbols.Globe, "Abas inativas", "Revise as exceções antes de suspender páginas que precisam continuar ativas.", "Ver instruções", () => Review("Economia de memória", "Cole o endereço na barra do navegador correspondente.\r\n\r\nEdge   ·   edge://settings/system\r\nRevise Guias em suspensão.\r\n\r\nChrome   ·   chrome://settings/performance\r\nRevise Economia de memória.\r\n\r\nPreserve exceções para chamadas, mensagens e sites importantes. Compare as mesmas abas antes e depois."));
         Row(Symbols.Monitor, "WSL 2 e Microsoft Defender", "Verifique a recuperação de cache e a disponibilidade do analisador da Microsoft.", "Consultar estado", () => _ = Run("Consultando recursos locais…", async () => Review("Estado local", await Scripts.Run("Health"))));
         Row(Symbols.Shield, "Analisador do Defender", "Se a CPU subir durante verificações, investigue o custo de arquivos e processos.", "Guia da Microsoft ↗", () => Open("https://learn.microsoft.com/pt-br/defender-endpoint/performance-analyzer-reference"));
-        Row(Symbols.List, "Scripts originais, serviços e tarefas", "Consulte os 21 serviços, as tarefas visíveis e os riscos dos scripts originais.", "Consultar inventário", () => _ = ReadOnlyJob("Consultando serviços e tarefas…", async token => Review("Auditoria de compatibilidade", Legacy + await Scripts.Run("Audit", RecentPeaks(), token: token))));
+        Row(Symbols.List, "Scripts originais, serviços e tarefas", "Consulte os 27 serviços, as tarefas visíveis e os riscos dos scripts originais.", "Consultar inventário", () => _ = ReadOnlyJob("Consultando serviços e tarefas…", async token => Review("Auditoria de compatibilidade", Legacy + await Scripts.Run("Audit", RecentPeaks(), token: token))));
     }
 }

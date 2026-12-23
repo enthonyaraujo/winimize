@@ -22,7 +22,7 @@ internal sealed partial class MainForm
         Txt("Programas de inicialização", 26, 119, 514, 46, 16, Ink, true);
         Btn(scanned ? "Atualizar lista" : "Verificar entradas", 721, 126, 201, ScanStartup, true, symbol: Symbols.Refresh);
         Btn("Configurações", 549, 126, 162, () => Open("ms-settings:startupapps"));
-        Txt("Use a ação na linha ou marque vários programas para desativar de uma vez.", 26, 171, 896, 36, 10, Soft);
+        Txt("Use a ação na linha ou marque vários programas para desativar de uma vez.", 26, 171, 725, 36, 10, Soft);
         var list = Grid(true, 218, 322, ("Programa", 236), ("Origem", 129), ("Inicialização", 145), ("Impacto", 100), ("RAM", 102), ("Ação", 165));
         bool Saved(Launch x) => history.Changes.ContainsKey(x.Setting.Id);
         string ActionText(Launch x) => !x.Eligible ? x.Origin == "Tarefa" ? "Ver no Agendador" : "Ver no Windows" :
@@ -51,10 +51,10 @@ internal sealed partial class MainForm
                 ForeColor = x.Eligible ? Ink : Soft
             });
             if (x.Eligible && history.Changes.TryGetValue(x.Setting.Id, out var saved) && !saved.Pending &&
-                Launch.IsEnabled(saved.Applied) == x.Enabled) row.SubItems[2].Text += " · Winimize";
+                x.Active(saved.Applied) == x.Enabled) row.SubItems[2].Text += " · Winimize";
             row.SubItems[2].ForeColor = x.Enabled switch { true => Green, false => Soft, _ => Alert };
             row.SubItems[5].ForeColor = x.Eligible ? Blue : Soft;
-            if (!x.Eligible || x.Enabled != true || Saved(x)) list.ReadOnlyRows.Add(row);
+            if (!x.Eligible || x.Enabled != true) list.ReadOnlyRows.Add(row);
         }
         void Details()
         {
@@ -102,7 +102,7 @@ internal sealed partial class MainForm
             list.Visible = false;
             OptionRow(222, Symbols.Power, scanned ? "Nenhuma entrada visível nesta conta" : "Verifique o que inicia com o Windows",
                 scanned ? "Você pode verificar novamente após instalar um programa." : "Use Verificar entradas para consultar programas, atalhos e tarefas de logon.");
-            OptionRow(293, Symbols.Shield, "Escolha individual", "Nenhum programa vem marcado. Entradas desconhecidas, da máquina e tarefas ficam disponíveis apenas para consulta.");
+            OptionRow(293, Symbols.Shield, "Escolha individual", "Nenhum programa vem marcado. Alterações do computador podem afetar outras contas.");
             OptionRow(364, Symbols.Undo, "Restauração", "Você pode reativar as entradas que desativou aqui. A alteração vale para os próximos logons.");
         }
         list.ItemCheck += (_, e) =>
@@ -120,8 +120,18 @@ internal sealed partial class MainForm
             else if (list.SelectedItems.Count == 1) Toggle((Launch)list.SelectedItems[0].Tag!);
         }, true);
         Btn("Restaurar", 590, 617, 124, () => ChangeStartup(true), symbol: Symbols.Undo).Enabled = scanned && launches.Any(x => x.Eligible && Saved(x));
+        var selectable = list.Items.Cast<ListViewItem>().Where(row => !list.ReadOnlyRows.Contains(row)).ToArray();
+        var markAll = Btn("Marcar todos", 765, 170, 157, () =>
+        {
+            bool mark = selectable.Any(row => !row.Checked);
+            list.BeginUpdate();
+            try { foreach (var row in selectable) row.Checked = mark; }
+            finally { list.EndUpdate(); }
+        }, h:31);
+        markAll.Enabled = selectable.Length > 0;
         void UpdateSelection()
         {
+            markAll.Text = selectable.Length > 0 && selectable.All(row => row.Checked) ? "Desmarcar todos" : "Marcar todos";
             var current = list.SelectedItems.Count == 1 ? list.SelectedItems[0].Tag as Launch : null;
             review.Text = picked.Count > 0 ? $"Desativar ({picked.Count})" : current != null ? ActionText(current) : "Selecione uma linha";
             review.Enabled = scanned && (picked.Count > 0 || current != null);
@@ -136,17 +146,25 @@ internal sealed partial class MainForm
         if (!scanned) { Warn("Verifique as entradas primeiro."); return; }
         var entries = launches.Where(x => x.Eligible && (only != null ? x == only :
             restore ? history.Changes.ContainsKey(x.Setting.Id) : x.Enabled == true && picked.Contains(x.Identity))).ToArray();
-        var items = entries.Select(x => x.ActionFor(history)).ToArray();
-        var plan = planner.Plan(items, items.Select(x => x.Id).ToHashSet(), restore);
+        var registry = new StartupValues(entries);
+        var startup = new Planner(registry, history, Backups.Save);
+        var byId = entries.DistinctBy(x => x.Setting.Id).ToDictionary(x => x.Setting.Id);
+        var items = byId.Values.Select(x => x.ActionFor(history)).ToArray();
+        var desired = items.Where(x => !history.Changes.TryGetValue(x.Id, out var copy) ||
+            copy.Pending && byId[x.Id].Active(copy.Before) == byId[x.Id].Enabled).Select(x => x.Id).ToHashSet();
+        var plan = startup.Plan(items, desired, restore && only == null);
         var missing = history.Changes.Keys.Count(id => id.StartsWith("startup.") && !launches.Any(x => x.Eligible && x.Setting.Id == id));
-        string absent = restore && missing > 0 ? $"\r\n{missing} cópia(s) preservada(s) sem destino verificável. Confira o programa e a assinatura." : "";
+        string absent = restore && missing > 0 ? $"\r\n{missing} cópia(s) preservada(s) sem destino verificável. Confira a origem do programa." : "";
         if (plan.Changes.Count == 0) { Review("Inicialização", "Nenhuma mudança disponível.\r\n" + plan.Describe() + absent); return; }
         var priorId = Reports.Waiting?.Id;
         string verb = only != null ? only.Enabled == true ? "Desativar" : "Ativar" : restore ? "Restaurar" : "Desativar";
         string intro = only != null ? $"{verb} {only.Name} no próximo logon?\r\n{only.Path}\r\n" : "";
         string actions = string.Join("\r\n", plan.Changes.Select(c =>
-            c.Item.Name + " · " + (Launch.IsEnabled(c.To) == true ? "Ativada" : "Desativada") + " no próximo logon"));
-        if (!Review("Inicialização", intro + "Somente nesta conta. Desativar pode interromper sincronização e avisos. Os processos abertos continuam em execução." +
+            byId[c.Item.Id].Name + " · " + byId[c.Item.Id].Origin + " · " + (byId[c.Item.Id].Active(c.To) == true ? "Ativada" : "Desativada")));
+        string scope = entries.Any(x => x.Machine || x.Origin == "Tarefa") ? "Algumas alterações podem afetar todas as contas. " : "Somente nesta conta. ";
+        if (entries.Any(x => x.Origin == "Tarefa")) scope += "A ação altera a tarefa inteira, inclusive outros gatilhos. ";
+        if (entries.Any(x => x.Once)) scope += "Pausar RunOnce pode impedir a conclusão de uma instalação. ";
+        if (!Review("Inicialização", intro + scope + "Desativar pode interromper atualizações, sincronização e avisos de segurança. Os processos abertos continuam em execução." +
             (Reports.Waiting != null ? " A comparação anterior será substituída se houver mudanças." : "") + "\r\n\r\n" + actions + "\r\n" + string.Join("\r\n", plan.Notes) + absent, verb)) return;
         _ = Run("Conferindo os destinos…", async () =>
         {
@@ -159,7 +177,7 @@ internal sealed partial class MainForm
                 catch { warning = "Medição inicial indisponível."; }
             }
             status.Text = "Conferindo os destinos…";
-            var current = await Scripts.Query<Launch[]>("Startup", "editable");
+            var current = await Scripts.Query<Launch[]>("Startup");
             if (entries.Any(x => !current.Any(x.Matches)))
             {
                 picked.Clear();
@@ -170,7 +188,7 @@ internal sealed partial class MainForm
             if (Reports.Waiting?.Id is string pendingId && priorId != pendingId)
                 throw new InvalidOperationException("Existe outra comparação. Revise a seleção novamente.");
             status.Text = "Atualizando a inicialização…";
-            var changes = await Task.Run(() => planner.Apply(plan));
+            var changes = await Task.Run(() => startup.Apply(plan));
             var result = string.Join("\r\n", changes.Concat(plan.Notes)) + absent;
             if (changes.Any(x => x.StartsWith("OK")))
             {
@@ -189,13 +207,12 @@ internal sealed partial class MainForm
             result += "\r\n" + warning;
             RecordResult(result);
             picked.Clear();
-            var registry = new UserRegistry();
             launches = launches.Select(x =>
             {
                 if (!entries.Contains(x)) return x;
                 try
                 {
-                    var enabled = Launch.IsEnabled(registry.Get(x.Setting));
+                    var enabled = x.Active(registry.Get(x.Setting));
                     return x with { Enabled = enabled, Eligible = enabled != null, State = enabled == true ? "Ativada" : "Desativada" };
                 }
                 catch { return x with { Enabled = null, Eligible = false, State = "Atualize a lista" }; }

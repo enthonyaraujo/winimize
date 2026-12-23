@@ -3,7 +3,7 @@ namespace Winimize;
 
 internal sealed partial class MainForm
 {
-    const string MaximumRisk = "Máximo inclui 47 políticas, 19 ajustes de jogos e 21 serviços. Pode atrasar correções de segurança, limitar relatórios de erros, afetar controles parentais e reduzir o isolamento dos serviços. Só altera o tipo de início, sem parar serviços em uso.";
+    const string MaximumRisk = "Máximo inclui 47 políticas, 19 ajustes de jogos e 27 serviços. Pode impedir atualizações do Edge, interromper a indexação, afetar localização e modo avião, atrasar correções de segurança, limitar relatórios de erros, afetar controles parentais e reduzir o isolamento dos serviços. Só altera o tipo de início, sem parar serviços em uso.";
     const string MaximumUndo = "Os ajustes adicionais do Máximo registrados para esta conta serão restaurados. Escolhas manuais anteriores serão preservadas.";
 
     // A separate elevated process rebuilds the fixed catalog and asks for approval.

@@ -876,10 +876,29 @@ internal static class Test
         Console.WriteLine($"Reabertura de aplicativos em {elapsed.ElapsedMilliseconds} ms");
         Check(cached != null && typeof(MainForm).GetField("appRead",flags)!.GetValue(f)==null &&
             ReferenceEquals(cached,typeof(MainForm).GetField("inventory",flags)!.GetValue(f)), "retorno a Aplicativos reutiliza o inventário");
+        Check(!strip.Visible && !strip.Animating,"inventário em cache não dispara carregamento");
+        using (var read = new CancellationTokenSource())
+        {
+            strip.Motion = false;
+            Set("appRead",read);
+            typeof(MainForm).GetMethod("Render",flags)!.Invoke(f,null);
+            Check(strip.Visible && !strip.Animating && strip.AccessibleName!.Contains("Atualizando"),
+                "modo sem movimento mantém a mensagem de atualização em segundo plano");
+            Set("appRead", null!);
+            strip.Motion = true;
+        }
         navigation.Invoke(f, [4]);
+        Check(!strip.Visible && !strip.Animating,"navegar para outra aba remove indicador de aplicativos");
         content.Controls.OfType<Button>().Single(x => x.Text == "Analisar por 30 s").PerformClick();
         Application.DoEvents();
         Check(content.Controls.OfType<Button>().Any(x => x.Text == "Cancelar consulta" && x.Enabled), "análise oferece cancelamento");
+        var sampleTime = Stopwatch.StartNew();
+        while (strip.AccessibleName?.Contains("de 30 amostras")!=true && sampleTime.ElapsedMilliseconds < 5000)
+        {
+            Application.DoEvents();
+            Thread.Sleep(15);
+        }
+        Check(strip.Visible && strip.AccessibleName!.Contains("de 30 amostras"),"diagnóstico avança ao coletar amostras reais");
         rail.Controls.OfType<Button>().Single(b => b.Text == "Relatório").PerformClick();
         var wait = Stopwatch.StartNew();
         while ((bool)typeof(MainForm).GetField("busy",flags)!.GetValue(f)! && wait.ElapsedMilliseconds < 5000)

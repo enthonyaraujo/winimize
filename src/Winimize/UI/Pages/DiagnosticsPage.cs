@@ -27,7 +27,17 @@ internal sealed partial class MainForm
     void Analyze(bool extended) => _ = ReadOnlyJob(extended ? "Medindo 30 intervalos…" : "Medindo processos…", async token =>
     {
         DateTime[] peaks = [];
-        var summary = await Task.Run(() => ProcessSurvey.Measure(extended, token, times => peaks = times), token);
+        var label = status;
+        if (extended) loading.SetProgress(0);
+        var progress = extended ? new Progress<int>(n =>
+        {
+            if (!label.IsDisposed && !token.IsCancellationRequested)
+            {
+                label.Text = $"Medindo processos · {n} de 30 amostras";
+                loading.SetProgress(n/30f);
+            }
+        }) : null;
+        var summary = await Task.Run(() => ProcessSurvey.Measure(extended, token, times => peaks = times, progress), token);
         token.ThrowIfCancellationRequested();
         if (extended) cpuPeaks = peaks;
         survey = summary;

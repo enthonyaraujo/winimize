@@ -51,7 +51,7 @@ internal static class ProcessSurvey
     }
     internal static long ReviewThreshold(double totalGiB) =>
         (long)(Math.Clamp(totalGiB * 16, 128, 512) * 1048576);
-    public static async Task<SurveyResult> Measure(bool extended, CancellationToken token, Action<DateTime[]>? peaks = null)
+    public static async Task<SurveyResult> Measure(bool extended, CancellationToken token, Action<DateTime[]>? peaks = null, IProgress<int>? progress = null)
     {
         var meter = new Meter();
         var baseline = meter.Read();
@@ -75,6 +75,7 @@ internal static class ProcessSurvey
             }
             prior = now;
             stamp = end;
+            progress?.Report(n+1);
         }
         token.ThrowIfCancellationRequested();
         var rows = samples.Where(x => prior.ContainsKey(x.Key))

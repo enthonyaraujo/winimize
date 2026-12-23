@@ -230,6 +230,23 @@ internal static class Test
                 "comandos revisados · "+LegacyCatalog.Files[i]);
         }
         string bat = LegacyCatalog.Read("Otimizador_Gamer.bat");
+        string integral = MaximumLegacy.Commands().ReplaceLineEndings("\n");
+        Check(integral.Contains("call :SUB_JOGOS\ncall :SUB_GPEDIT\ncall :SUB_LIMPEZA\nexit /b !failed!") &&
+            !integral.Contains(":MENU") && !integral.Contains(":RESTAURAR_TUDO") && !integral.Contains("pause") &&
+            !integral.Contains("del /") && !integral.Contains("set /p"),"Integral executa os módulos uma vez sem menu nem exclusão recursiva pelo cmd");
+        var original = bat.ReplaceLineEndings("\n").Split("\n:SUB_JOGOS\n")[1].Split("\ndel /f")[0];
+        Check(original.Split('\n').Where(x=>x.Trim().Length>0).All(x=>integral.Contains(x)) &&
+            integral.Contains("gpupdate /force") && integral.Contains("sc stop") &&
+            integral.Contains("TcpAckFrequency") && integral.Contains("TCPNoDelay") && integral.Contains("steamapps") &&
+            integral.Contains("powercfg -h off"),"opção 1 preserva comandos de serviços, energia, rede, Steam e diretivas");
+        Check(integral.Split('\n').Count(line=>line.StartsWith("if errorlevel 1 set /a failed+="))==5 &&
+            integral.Split('\n').Count(line=>line.StartsWith("reg add "))==66,
+            "integral monitora o retorno dos cinco comandos e inclui os 66 valores originais");
+        var audit = MaximumLegacy.Verify(r=>r.Setting.Target,_=>1);
+        Check(audit.Count==1 && audit[0].Contains("87/87"),"auditoria completa em memória");
+        audit = MaximumLegacy.Verify(r=>r.Setting.Name=="TaskbarDa" ? null : r.Setting.Target,s=>s.Name=="DoSvc" ? 4u : 1u);
+        Check(audit.Count==3 && audit[0].Contains("85/87") && audit.Any(x=>x.Contains("TaskbarDa")) &&
+            audit.Any(x=>x.Contains("DoSvc")),"auditoria detecta Widgets ausente e serviço ainda ativo");
         int adds = bat.Split(":RESTAURAR_TUDO")[0].Split('\n').Count(x=>x.StartsWith("reg add "));
         Check(rows.Count(x=>x.Module!="Serviços") == adds && rows.Select(x=>x.Setting.Id).Distinct().Count() == rows.Length, "cobertura de todos os reg add dos módulos do BAT");
         Check(rows.Count(x=>x.Module=="GPEDIT")==47 && rows.Count(x=>x.Source.Contains("PowerShell"))==44,

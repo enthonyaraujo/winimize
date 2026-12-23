@@ -83,7 +83,8 @@ internal static class LegacyServices
         if (!QueryServiceStatusEx(service,0,status,9*sizeof(uint),out _)) throw new Win32Exception();
         return status[1];
     }
-    internal static uint DeliveryState() => WithService(Delivery.Service,QueryStatus,State);
+    internal static uint ServiceState(Setting s) => WithService(s,QueryStatus,State);
+    internal static uint DeliveryState() => ServiceState(Delivery.Service);
     internal static bool Preserve(bool delivery,bool smart,bool protection,uint state) =>
         protection && !(delivery && smart && state==1); // SERVICE_STOPPED
     static bool Preserve(Setting s,IntPtr service,bool smart)

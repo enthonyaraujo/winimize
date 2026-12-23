@@ -36,7 +36,9 @@ internal static class OriginalScripts
     }
 
     // The elevated process only runs bundled, fixed names, never a path supplied by a caller.
-    internal static async Task<int> Run(OriginalScript mode)
+    internal static Task<int> Run(OriginalScript mode) => Run(mode, false);
+    internal static Task<int> RunMaximum() => Run(OriginalScript.Menu, true);
+    static async Task<int> Run(OriginalScript mode, bool maximum)
     {
         if (!Local.Admin) throw new UnauthorizedAccessException();
         if (LegacyValues.Managed()) throw new InvalidOperationException("Gerenciamento externo ou indeterminado. Execução cancelada.");
@@ -44,6 +46,11 @@ internal static class OriginalScripts
         if (!Path.IsPathFullyQualified(root)) throw new IOException("Pasta de programas indisponível.");
         string directory = Path.Combine(root,"Winimize-"+Guid.NewGuid().ToString("N"));
         var start = StartInfo(mode,directory);
+        if (maximum)
+        {
+            start.CreateNoWindow = true;
+            start.RedirectStandardInput = true;
+        }
         var files = Sources(mode);
         Directory.CreateDirectory(directory);
         try
@@ -51,9 +58,11 @@ internal static class OriginalScripts
             foreach (string file in files)
             {
                 using var stream = new FileStream(Path.Combine(directory,file),FileMode.CreateNew,FileAccess.Write,FileShare.None);
-                stream.Write(Encoding.UTF8.GetBytes(LegacyCatalog.Read(file).ReplaceLineEndings("\r\n")));
+                string source = maximum ? MaximumLegacy.Commands() : LegacyCatalog.Read(file);
+                stream.Write(Encoding.UTF8.GetBytes(source.ReplaceLineEndings("\r\n")));
             }
             using var process = Process.Start(start) ?? throw new IOException("Não foi possível abrir o script.");
+            if (maximum) process.StandardInput.Close();
             await process.WaitForExitAsync();
             return process.ExitCode;
         }

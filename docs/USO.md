@@ -47,7 +47,15 @@ Depois de exibir a janela, o aplicativo consulta o hardware, a capacidade e o es
 | Personalizado | Permite selecionar os ajustes individualmente, incluindo efeitos visuais e permissões de segundo plano conhecidas. |
 | Máximo | Mantém os ajustes de Edge, Widgets, aparência e segundo plano e inclui as 47 políticas, 19 configurações de jogos e 21 serviços do catálogo. Widgets já faz parte dos ajustes da conta e aparece uma única vez. |
 
-**Antes de aplicar o Máximo**, confira **Ver detalhes**. O tipo pode atrasar correções do Windows e da Store, reduzir o isolamento de serviços, interromper recursos de acessibilidade e afetar o controle parental. A lista distingue mudanças na conta e no PC, valores existentes e restrições. O Winimize altera o tipo de início dos serviços sem encerrar os processos em execução.
+**Antes de aplicar o Máximo**, confira **Ver detalhes**. O tipo pode atrasar correções do Windows e da Store, reduzir o isolamento de serviços, interromper recursos de acessibilidade e afetar o controle parental. A lista distingue mudanças na conta e no PC, valores existentes e restrições.
+
+Em **Aplicar Máximo**, escolha **Integral** para incluir a opção 1 do BAT. **Só ajustes** mantém o comportamento anterior. A etapa de ajustes do Winimize altera o tipo de início dos serviços sem encerrar processos e registra o que puder restaurar.
+
+**Integral** executa em seguida os módulos de jogos, políticas e limpeza, inclusive se os 87 valores já estiverem configurados. Tenta parar e desativar os 21 serviços, ativar um dos três planos de energia, modificar TCP em todas as interfaces, adicionar uma exclusão de steamapps ao Defender, gravar os valores do BAT inclusive sobre políticas locais existentes, atualizar diretivas, desligar a hibernação, apagar temporários e limpar o DNS. Os 44 valores do PowerShell estão incluídos nas políticas do BAT.
+
+A exclusão da Steam reduz a proteção nessa pasta. A limpeza é permanente e ignora links, pastas inacessíveis e arquivos em uso que o Windows bloquear. Cada confirmação integral repete essas operações. **Restaurar** só recupera mudanças registradas pelo Winimize. Faça backup antes de aplicar. Em computadores gerenciados ou de gerenciamento indeterminado, a execução integral fica bloqueada.
+
+A contagem final compara os 66 valores do Registro e os 21 serviços com os destinos originais. Um serviço precisa estar desativado e parado. A contagem não mede as operações adicionais, como a alteração das interfaces de rede ou a exclusão da Steam.
 
 Quando o Windows protege um serviço em execução, a prévia indica **Protegido** e mantém o tipo de início. Uma restauração impedida por proteção continua sinalizada.
 
@@ -60,7 +68,7 @@ Quando o Windows protege um serviço em execução, a prévia indica **Protegido
 
 Quando há mudanças no PC, a janela administrativa confere a prévia e pede confirmação antes das gravações na conta. Cancelar essa etapa cancela a aplicação. Uma falha depois da confirmação pode resultar em aplicação parcial. Ao restaurar ou aplicar outro tipo, o aplicativo tenta desfazer apenas os ajustes adicionais que o Máximo gravou para esta conta. Alterações manuais anteriores e mudanças externas são preservadas.
 
-Selecionar Máximo não executa o BAT ou o PowerShell integralmente. Exclusões do Defender, limpeza de arquivos, comandos de rede em todos os adaptadores e operações avulsas de energia continuam fora dos tipos automáticos. Se o Máximo já estava salvo em versão anterior, confira a prévia e aplique novamente para incluir os novos itens.
+Na execução **Integral**, a tentativa adicional de parar e desativar o DoSvc usa os comandos originais do BAT. O Windows pode negar a operação. A prévia e o histórico da etapa de ajustes não garantem a restauração das ações adicionais do BAT.
 
 Novas instalações guardam a escolha e os valores originais em `%LOCALAPPDATA%\Winimize`. Contas que já usavam o aplicativo continuam usando `%LOCALAPPDATA%\OtimizadorWindows`. Preserve essa pasta para poder restaurar os ajustes. A opção de impedir a reabertura da sessão anterior é independente. O aplicativo não precisa continuar aberto e não reaplica as mudanças ao iniciar. Atualizações, políticas ou alterações manuais podem mudar os valores. Quando a escolha salva e o estado atual coincidem, a tela indica **Já aplicado**. Uma restrição ou uma falha aparece separadamente.
 

@@ -737,6 +737,13 @@ internal static class Test
                     "tela e escolha do Máximo incluem os 87 itens dos scripts");
                 Check(content.Controls.OfType<Label>().Any(label=>label.Text.Contains("87 ajustes")),
                     "Máximo avisa sobre serviços e atualizações antes de aplicar");
+                var current = (Preview)typeof(MainForm).GetMethod("CurrentPlan",flags)!.Invoke(f,[false])!;
+                using var maximum = f.MaximumDialog(current);
+                var buttons = maximum.Controls.OfType<SurfacePanel>().Single().Controls.OfType<Button>().ToArray();
+                Check(buttons.Any(x=>x.Text=="Integral") && buttons.Any(x=>x.Text=="Só ajustes") &&
+                    maximum.ActiveControl?.Text=="Voltar" && maximum.Controls.OfType<TextBox>().Single().Text.Contains("steamapps") &&
+                    grid.Items.Cast<ListViewItem>().Count(x=>x.SubItems[1].Text=="Integral")==MaximumLegacy.Actions.Length,
+                    "Máximo lista o BAT e exige escolha explícita antes de executar");
             }
             if (name == "ajustes")
             {

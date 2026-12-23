@@ -44,7 +44,7 @@ internal sealed partial class MainForm
         {
             preview = CurrentPlan();
             var extra = Maximum.Ordered(preview).ToArray();
-            notice.Text = mode==2 ? "Máximo inclui 87 ajustes dos scripts. Pode restringir atualizações e serviços. Revise antes de aplicar." :
+            notice.Text = mode==2 ? "87 ajustes + opção 1 do BAT. Integral pode parar serviços, restringir atualizações, apagar temporários e alterar o Defender." :
                 extra.Length>0 ? "A troca desfaz as alterações do Máximo nesta conta e no PC. Confira as restrições e os detalhes." :
                 "Nenhum aplicativo será removido. Defender, atualizações, serviços e programas de inicialização serão mantidos.";
             notice.ForeColor = extra.Length>0 ? Alert : Soft;
@@ -80,6 +80,10 @@ internal sealed partial class MainForm
                 if (mode==1) list.ReadOnlyRows.Add(row);
                 list.Items.Add(row);
             }
+            if (mode==2)
+                foreach (string action in MaximumLegacy.Actions)
+                    list.Items.Add(new ListViewItem(["BAT · opção 1","Integral",action])
+                        { ForeColor=Alert, ToolTipText=action, Tag=action });
             list.EndUpdate();
             var session = preview.Decisions["restart"];
             resume.Text = ActionName(session);
@@ -93,11 +97,11 @@ internal sealed partial class MainForm
             bool protectedOnly = matches && preserved>0 && !preview.Partial && preview.Changes.Count==0;
             saved.Text = history.TypeName == null ? "Nenhum tipo salvo" :
                 protectedOnly ? $"{history.TypeName} · {preserved} "+(preserved==1?"serviço protegido":"serviços protegidos") :
-                ready ? "Aplicado · " + history.TypeName :
+                ready ? (mode==2 ? "Ajustes conferidos · " : "Aplicado · ") + history.TypeName :
                 history.Incomplete ? "Última aplicação parcial · " + history.TypeName : "Última escolha · " + history.TypeName;
             saved.ForeColor = protectedOnly ? Alert : ready ? Green : history.Incomplete ? Alert : Soft;
-            apply.Enabled = !ready;
-            apply.Text = ready ? (preserved>0 ? "Sem pendências" : "Já aplicado") :
+            apply.Enabled = mode==2 || !ready;
+            apply.Text = mode==2 ? "Aplicar Máximo" : ready ? (preserved>0 ? "Sem pendências" : "Já aplicado") :
                 preview.Partial && !preview.HasWrites ? "Ver restrições" :
                 !preview.HasWrites && preserved>0 ? "Salvar escolha" : "Aplicar otimização";
             status.ForeColor = preview.Partial || preserved>0 ? Alert : Green;
@@ -182,7 +186,7 @@ internal sealed partial class MainForm
         ActionKind.Already or ActionKind.Enforced => Green,
         _ => Blue
     };
-    string Explain(Preview plan)
+    string Explain(Preview plan, bool restore = false)
     {
         var lines = settings.GroupBy(x => x.Title).Select(group =>
         {
@@ -194,12 +198,21 @@ internal sealed partial class MainForm
         var extra = Maximum.Details(plan);
         string intro = extra.Length==0 ? "" :
             (mode==2 && plan.Decisions.Values.Any(d=>!Maximum.Standard(d.Item) && d.Kind!=ActionKind.Restore) ? MaximumRisk : MaximumUndo)
-            + "\r\nOs itens do PC exigem confirmação administrativa. A execução integral dos scripts, a limpeza e as exclusões do Defender ficam de fora.\r\n\r\n";
+            + "\r\nOs itens do PC exigem confirmação administrativa. A tabela descreve a etapa de ajustes do Winimize.\r\n\r\n";
         if (plan.Changes.Any(c=>Delivery.Relevant(c.Item) && c.From!=c.To))
             intro = Delivery.Notice(plan)+intro;
+        if (mode==2 && !restore) intro = MaximumLegacy.Warning + "\r\n\r\nSó ajustes mantém as proteções da tabela e não executa o BAT.\r\n\r\n" + intro;
         return intro + (extra.Length==0 ? "" : extra+"\r\n\r\n") + string.Join("\r\n\r\n", lines) +
-            "\r\n\r\nAplicativos instalados, inicialização individual, Defender, firewall e tarefas permanecem como estão." +
+            "\r\n\r\nAplicativos instalados, inicialização individual, firewall e tarefas permanecem como estão." +
             "\r\n\r\nOs ajustes persistem após reiniciar. O Windows, o administrador ou você podem alterá-los depois. Não há reaplicação automática.";
+    }
+    internal Form MaximumDialog(Preview plan)
+    {
+        var dialog = BuildDialog("Máximo · revisar e aplicar", Explain(plan) +
+            "\r\n\r\nA aplicação pode substituir uma comparação pendente. Faça backup antes de continuar.", "Integral");
+        var bar = dialog.Controls.OfType<SurfacePanel>().Single();
+        Btn("Só ajustes", 16, 22, 126, () => dialog.DialogResult = DialogResult.Yes, false, 36, bar);
+        return dialog;
     }
     void ApplySettings(bool restore, Preview shown)
     {
@@ -219,19 +232,32 @@ internal sealed partial class MainForm
                 Review("Restaurar", "Não há mudanças registradas para desfazer.\r\n" + plan.Describe());
                 return;
             }
-            if (!Review("Restaurar ajustes", "Só os valores alterados por este aplicativo serão restaurados. As opções de Inicialização ficam como estão.\r\n\r\n" + Explain(plan), "Restaurar")) return;
+            if (!Review("Restaurar ajustes", "Só os valores registrados pelo Winimize serão restaurados. Ações adicionais do BAT e Inicialização ficam de fora.\r\n\r\n" + Explain(plan,true), "Restaurar")) return;
         }
-        if (plan.Partial && !plan.HasWrites)
+        bool integral = false;
+        if (!restore && mode==2)
+        {
+            using var dialog = MaximumDialog(plan);
+            var decision = dialog.ShowDialog(this);
+            if (decision is not (DialogResult.OK or DialogResult.Yes)) return;
+            integral = decision==DialogResult.OK;
+            if (integral && (!Local.Admin || LegacyValues.Managed()))
+            {
+                Warn("A execução integral exige administrador e um computador sem gerenciamento externo.");
+                return;
+            }
+        }
+        if (!integral && plan.Partial && !plan.HasWrites)
         {
             Review("Nenhum ajuste disponível", Explain(plan));
             return;
         }
-        if (!restore && plan.HasWrites && !Review("Confirmar otimização", Explain(plan) +
+        if (!restore && mode!=2 && plan.HasWrites && !Review("Confirmar otimização", Explain(plan) +
             "\r\n\r\nMedição inicial de 10 a 20 s. Reinicie quando quiser para comparar." +
             (Reports.Waiting == null ? "" : " A comparação pendente será substituída."), "Aplicar")) return;
         if (restore && plan.HasWrites && Reports.Waiting != null &&
             !Review("Medição pendente", "Restaurar cancelará a comparação atual.", "Continuar")) return;
-        bool measure = !restore && plan.HasWrites;
+        bool measure = !restore && (integral || plan.HasWrites);
         _ = Run(measure ? "Medindo por 10 a 20 s…" : "Gravando escolhas…", async () =>
         {
             Reading? before = null;
@@ -248,12 +274,17 @@ internal sealed partial class MainForm
             }
             var log = await ApplyReviewed(plan,restore);
             if (log==null) return;
+            if (integral)
+            {
+                status.Text = "Executando opção 1 do BAT…";
+                log.InsertRange(0,await MaximumLegacy.Apply());
+            }
             foreach (var group in plan.Changes.Where(c => c.Item.Id.StartsWith("bg.")).GroupBy(c => c.Item.Title))
                 if (group.Any(c => log.Any(x => x.StartsWith("Falha · " + c.Item.Title))) &&
                     group.Any(c => log.Any(x => x.StartsWith("OK · ") && x.EndsWith(c.Item.Title))))
                     log.Add(group.Key + " · ajuste parcial. Use Desfazer itens para revisar o grupo.");
             var check = CurrentPlan(restore);
-            if (check.Changes.Any(c=>c.Item==Delivery.Policy.Setting && !c.Restore) &&
+            if (!integral && check.Changes.Any(c=>c.Item==Delivery.Policy.Setting && !c.Restore) &&
                 plan.Changes.Any(c=>c.Item==Delivery.Service && !c.Restore))
                 log.Add("O serviço foi mantido. Revise o Máximo para aprovar a alternativa de desligar apenas o P2P.");
             bool partial = plan.Partial || check.Partial || check.HasWrites || log.Any(x=>x.StartsWith("Falha"));
@@ -262,20 +293,23 @@ internal sealed partial class MainForm
             if (check.HasWrites && !log.Any(x=>x.StartsWith("Falha")))
                 log.Add("A verificação final encontrou uma diferença. Confira o estado em Otimização.");
             if (restore && !partial) { mode = 0; restart = false; }
-            bool changed = log.Any(x => x.StartsWith("OK"));
+            bool changed = integral || log.Any(x => x.StartsWith("OK"));
             var title = partial ? "Aplicação parcial" : restore ? "Ajustes restaurados" : changed ? "Otimização aplicada" : "Escolha salva";
             var protectedItems = Maximum.Ordered(check).Where(d=>d.Kind==ActionKind.Protected).ToArray();
             string preserved = string.Join("\r\n",protectedItems.Select(d=>$"{d.Item.Name} · {d.Reason}"));
-            string result = title + " · " + choice.Kind + "\r\n" +
+            var notes = integral ? check : plan;
+            string result = title + " · " + choice.Kind + (integral ? " · Integral" : "") + "\r\n" +
                 (partial ? "Confira os itens com restrições ou falhas." : restore ? "Histórico de alterações revertido." : changed ?
                 "Os ajustes disponíveis foram gravados nos escopos indicados." : "Nenhuma alteração necessária nos itens disponíveis.") +
                 (preserved.Length==0 ? "" : "\r\n\r\n"+preserved) +
-                "\r\n\r\n" + string.Join("\r\n", log.Concat(plan.Filter(s=>plan.Decisions[s.Id].Kind!=ActionKind.Protected).Notes).Distinct());
+                "\r\n\r\n" + string.Join("\r\n", log.Concat(notes.Filter(s=>notes.Decisions[s.Id].Kind!=ActionKind.Protected).Notes).Distinct());
             if (changed)
             {
                 try
                 {
                     var delivery = Delivery.ForVerification(plan,check);
+                    if (integral)
+                        delivery = new DeliveryCheck("4",delivery?.CheckPolicy==true,false);
                     if (before != null || delivery != null)
                     {
                         Reports.Schedule(before, result, plan.Changes.Where(c => !c.Restore &&

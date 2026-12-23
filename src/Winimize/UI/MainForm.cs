@@ -8,6 +8,18 @@ internal sealed partial class MainForm : Form
     readonly Planner planner;
     Setting[] settings;
     CancellationTokenSource? panelLoad, activeRead;
+    readonly LoadingStrip loading = new();
+    Label? appSummary;
+    bool reviewing;
+    void UpdateLoading()
+    {
+        if (IsDisposed || Disposing) return;
+        bool apps = tab==3 && (waitingForApps || appRead is { IsCancellationRequested:false });
+        bool hardware = tab==0 && panelLoad is { IsCancellationRequested:false };
+        var caption = busy ? status : apps ? appSummary : null;
+        bool show = (busy || hardware || apps) && Visible && !reviewing && WindowState!=FormWindowState.Minimized;
+        loading.Display(show,caption,caption?.Text ?? "Lendo hardware",Line,Blue,Green);
+    }
     bool loaded;
     int? nextPage;
     bool IsPanelActive => Visible && WindowState != FormWindowState.Minimized && tab == 0 && !busy && !IsDisposed;
@@ -20,6 +32,7 @@ internal sealed partial class MainForm : Form
     {
         if (loaded || panelLoad != null || !IsPanelActive) return;
         using var cancel = panelLoad = new();
+        UpdateLoading();
         try
         {
             await Task.Delay(450, cancel.Token);
@@ -40,6 +53,7 @@ internal sealed partial class MainForm : Form
         finally
         {
             panelLoad = null;
+            UpdateLoading();
             if (!IsDisposed && IsPanelActive)
             {
                 UpdateTiles();
@@ -153,19 +167,20 @@ internal sealed partial class MainForm : Form
         try
         {
             SelectTheme(Local.Read<string>("aparencia.json"));
+            loading.Motion = Local.Read<bool?>("animacoes.json") ?? true;
         }
         catch (Exception) { /* A corrupt visual preference must not block recovery. */ }
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         shell.Dock = DockStyle.Fill;
         Controls.Add(shell);
-        shell.Controls.AddRange([rail, canvas]);
+        shell.Controls.AddRange([rail, canvas, loading]);
         BackColor = shell.BackColor = rail.BackColor = Chrome;
         canvas.BackColor = Bg;
         shell.SizeChanged += (_, _) => Arrange();
         DpiChanged += (_, _) => BeginInvoke(() => { if (!IsDisposed && !busy) Render(); });
         timer.Tick += (_, _) => Tick();
-        Resize += (_, _) => MonitorPanel();
-        VisibleChanged += (_, _) => MonitorPanel();
+        Resize += (_, _) => { MonitorPanel(); UpdateLoading(); };
+        VisibleChanged += (_, _) => { MonitorPanel(); UpdateLoading(); };
         FormClosing += (_, e) => { if (busy && e.CloseReason == CloseReason.UserClosing) { activeRead?.Cancel(); e.Cancel = true; } };
         Shown += async (_, _) =>
         {
@@ -238,15 +253,26 @@ internal sealed partial class MainForm : Form
     {
         if (busy) return;
         busy = true; MonitorPanel(); status.Text = message; UseWaitCursor = true; rail.Enabled = false;
+        status.ForeColor = Blue;
+        UpdateLoading();
         foreach (Control c in canvas.Controls) if (c is Button or CheckBox or ListView or SettingsRow) c.Enabled = false;
         try { await action(); }
         catch (Exception ex) { Warn(ex.Message); }
-        finally { busy = false; UseWaitCursor = false; rail.Enabled = true; Render(); }
+        finally
+        {
+            busy = false;
+            loading.SetProgress(null);
+            UpdateLoading();
+            if (!IsDisposed) { UseWaitCursor = false; rail.Enabled = true; Render(); }
+        }
     }
     bool Review(string title, string body, string? confirm = null, bool removal = false)
     {
         using var dialog = BuildDialog(title, body, confirm, removal);
-        return dialog.ShowDialog(this) == DialogResult.OK;
+        reviewing = true;
+        UpdateLoading();
+        try { return dialog.ShowDialog(this) == DialogResult.OK; }
+        finally { reviewing = false; UpdateLoading(); }
     }
     internal Form BuildDialog(string title, string body, string? confirm = null, bool removal = false)
     {
@@ -382,6 +408,7 @@ internal sealed partial class MainForm : Form
         shell.SuspendLayout(); rail.SuspendLayout(); canvas.SuspendLayout();
         canvas.AutoScrollPosition = Point.Empty;
         tiles.Clear(); originalBounds.Clear(); tips.RemoveAll();
+        appSummary = null;
         while (canvas.Controls.Count > 0) canvas.Controls[0].Dispose();
         while (rail.Controls.Count > 0) rail.Controls[0].Dispose();
         BackColor = shell.BackColor = rail.BackColor = Chrome;
@@ -392,6 +419,7 @@ internal sealed partial class MainForm : Form
         {
             if (adminView) Txt("Administrador   /   Todas as contas", 26, 50, 750, 35, 11, Alert, true);
             status = Txt("Defender, firewall e atualizações preservados", 26, 617, 379, 36, 9.5f, Green, true);
+            status.TextChanged += (_,_) => { if (busy) loading.AccessibleName = status.Text; };
             switch (tab)
             {
                 case 1: StartupPage(); break;
@@ -414,5 +442,6 @@ internal sealed partial class MainForm : Form
         layingOut = false;
         Arrange();
         MonitorPanel();
+        UpdateLoading();
     }
 }

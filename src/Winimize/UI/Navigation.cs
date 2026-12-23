@@ -76,6 +76,7 @@ internal sealed partial class MainForm
                 link.Invalidate();
             }
             canvas.SetBounds(width, gap, Math.Max(1, area.Width - width), Math.Max(1, area.Height - gap));
+            loading.SetBounds(width, gap-S(3), canvas.Width, S(3));
             if (tab == 0) LayoutOverview();
             else FitPage();
         }

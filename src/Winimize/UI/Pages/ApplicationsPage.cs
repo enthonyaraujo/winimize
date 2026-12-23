@@ -5,7 +5,7 @@ internal sealed partial class MainForm
 {
     Inventory? inventory;
     readonly HashSet<AppItem> chosen = [];
-    bool showAbsent = true;
+    bool showAbsent = true, waitingForApps;
     CancellationTokenSource? appRead;
     DateTime appChecked;
     string? appError;
@@ -19,6 +19,8 @@ internal sealed partial class MainForm
     {
         using var job = appRead = new();
         appError = null;
+        if (appSummary != null && !appSummary.IsDisposed) appSummary.Text="Consultando o Windows…";
+        UpdateLoading();
         bool current() => !IsDisposed && !Disposing && job == appRead && !job.IsCancellationRequested;
         void update()
         {
@@ -69,6 +71,10 @@ internal sealed partial class MainForm
     }
     async Task OpenAdmin(string selection)
     {
+        if (waitingForApps) return;
+        waitingForApps = true;
+        if (appSummary != null) appSummary.Text = "Aguardando a janela de administrador…";
+        UpdateLoading();
         try
         {
             using var helper = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--aplicativos " + selection) { UseShellExecute = true, Verb = "runas" });
@@ -81,10 +87,14 @@ internal sealed partial class MainForm
             inventory = null;
             chosen.Clear();
             appChecked = default;
-            if (tab == 3 && !busy) { Render(); EnterApps(); }
         }
         catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { }
         catch (Exception e) { if (!IsDisposed) Warn(e.Message); }
+        finally
+        {
+            waitingForApps = false;
+            if (!IsDisposed && !Disposing && tab == 3 && !busy) { Render(); EnterApps(); }
+        }
     }
     void KeptApps()
     {
@@ -115,7 +125,12 @@ internal sealed partial class MainForm
         }, true, symbol: Symbols.Refresh).Enabled = appRead == null;
         var rows = Catalog.All.Select(item => (item, state: Catalog.Inspect(item, inventory))).ToArray();
         int present = rows.Count(r => r.state.Present), absent = rows.Count(r => r.state.Absent);
-        Txt(appError ?? (inventory == null ? "Consultando o Windows…" : inventory.PreviewOnly ? $"{present} detectados · verificando permissões…" : $"{present} presentes    /    {absent} ausentes    /    {rows.Length - present - absent} outros estados"), 26, 169, 490, 36, 10, Soft, true);
+        string summary = waitingForApps ? "Aguardando a janela de administrador…" :
+            appError ?? (inventory == null ? "Consultando o Windows…" :
+            inventory.PreviewOnly ? $"{present} detectados · verificando permissões…" :
+            appRead!=null ? "Atualizando a lista de aplicativos…" :
+            $"{present} presentes    /    {absent} ausentes    /    {rows.Length - present - absent} outros estados");
+        appSummary = Txt(summary, 26, 169, 490, 36, 10, Soft, true);
         Check("Mostrar ausentes", 548, 172, 183, showAbsent, v => { showAbsent = v; Render(); });
         Btn("Fora da remoção (8)", 742, 171, 180, KeptApps, false, 31).Enabled = inventory != null;
         var list = Grid(true, 215, 322, ("Aplicativo", 234), ("Estado", 165), ("Alcance", 212), ("Impacto", 255));
@@ -192,12 +207,14 @@ internal sealed partial class MainForm
             await ScanApps();
             if (selected.Any(x => !Catalog.Inspect(x, inventory).Selectable || Catalog.Status(x, prior) != Catalog.Status(x, inventory!) || Catalog.Scopes(x, prior) != Catalog.Scopes(x, inventory!) || !Catalog.Resolve(x, prior).SequenceEqual(Catalog.Resolve(x, inventory!))))
                 throw new InvalidOperationException("O inventário mudou. Revise novamente.");
+            status.Text = "Removendo aplicativos…";
             var log = await Scripts.Run("RemoveApps", string.Join('|', targets), 1800);
             inventory = null;
             chosen.Clear();
             string verified;
             try
             {
+                status.Text = "Conferindo a remoção…";
                 await ScanApps();
                 verified = string.Join("\r\n", selected.Select(x => Catalog.AfterRemoval(x, prior, inventory!)));
             }

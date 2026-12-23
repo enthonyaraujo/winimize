@@ -666,6 +666,9 @@ internal static class Test
         Set("free", 189.2d); Set("total", 475.68d);
         var content = (Panel)typeof(MainForm).GetField("canvas", flags)!.GetValue(f)!;
         var rail = (Panel)typeof(MainForm).GetField("rail", flags)!.GetValue(f)!;
+        var strip = (LoadingStrip)typeof(MainForm).GetField("loading", flags)!.GetValue(f)!;
+        Check(strip.Visible && strip.Width==content.Width && strip.Bottom==content.Top,
+            "carregamento do hardware acompanha o painel sem cobrir os cartões");
         var counters = (DashboardCounters)typeof(MainForm).GetField("counters", flags)!.GetValue(f)!;
         typeof(DashboardCounters).GetProperty("Gpu")!.SetValue(counters, 5d);
         typeof(DashboardCounters).GetProperty("Transfer")!.SetValue(counters, 411000d);
@@ -683,6 +686,36 @@ internal static class Test
             }
             if (name == "apps") Set("inventory", new Inventory(["Microsoft.WindowsTerminal", "Microsoft.ScreenSketch", "Microsoft.Copilot"], ["Microsoft.WindowsAlarms"], [], ["Microsoft Edge"], "contas atuais", ["Microsoft.Copilot"]));
             typeof(MainForm).GetMethod("Render", flags)!.Invoke(f, null);
+            if (name=="diagnostico")
+            {
+                Check(!strip.Visible && !strip.Animating,"carregamento oculto fora da página da consulta");
+                strip.Motion = true;
+                var query = typeof(MainForm).GetMethod("ReadOnlyJob",flags)!;
+                Func<CancellationToken,Task> simulateRead = token=>Task.Delay(Timeout.Infinite,token);
+                var job = (Task)query.Invoke(f,["Medindo processos · 7 de 30 amostras",simulateRead])!;
+                var caption = (Label)typeof(MainForm).GetField("status",flags)!.GetValue(f)!;
+                Check(strip.Visible && caption.Padding.Left>0 && strip.AccessibleName==caption.Text,
+                    "consulta exibe indicador e mensagem acessível");
+                f.WindowState=FormWindowState.Minimized;
+                Application.DoEvents();
+                Check(!strip.Visible && !strip.Animating,"animação suspensa ao minimizar");
+                f.WindowState=FormWindowState.Normal;
+                Application.DoEvents();
+                Check(strip.Visible,"indicador retorna ao restaurar a janela");
+                Check(strip.Animating,"timer ativo na consulta visível");
+                strip.SetProgress(7/30f);
+                var activityTime = Stopwatch.StartNew();
+                while (activityTime.ElapsedMilliseconds<430) { Application.DoEvents(); Thread.Sleep(10); }
+                using (var shot = new Bitmap(f.ClientSize.Width,f.ClientSize.Height))
+                {
+                    f.Controls[0].DrawToBitmap(shot,f.ClientRectangle);
+                    shot.Save("artifacts/carregando.png",ImageFormat.Png);
+                }
+                content.Controls.OfType<Button>().Single(b=>b.Text=="Cancelar consulta").PerformClick();
+                while (!job.IsCompleted && activityTime.ElapsedMilliseconds<3000) { Application.DoEvents(); Thread.Sleep(10); }
+                Check(job.IsCompletedSuccessfully && !strip.Visible && !strip.Animating,
+                    "cancelamento encerra a animação e libera a página");
+            }
             if (name == "inicio")
             {
                 var grid = content.Controls.OfType<ListView>().Single();

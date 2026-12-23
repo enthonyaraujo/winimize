@@ -11,6 +11,13 @@ internal sealed partial class MainForm
         for (int i = 0; i < choices.Length; i++) ThemeOption(choices[i], i, choices[i] == selected);
         OptionRow(413, Symbols.Brush, "Tema do Windows", "Escolha Windows para acompanhar o modo claro ou escuro dos aplicativos. Os demais temas são fixos.");
         OptionRow(484, Symbols.Menu, "Menu lateral", "Use o botão no topo para mostrar ou ocultar os nomes. Em janelas estreitas, o menu se recolhe automaticamente.");
+        var animate = Check("Animar indicadores de carregamento no Winimize", 28, 556, 610, loading.Motion, enabled =>
+        {
+            try { Local.Save("animacoes.json", enabled); loading.Motion = enabled; }
+            catch (Exception e) { Warn("Não foi possível salvar a preferência. " + e.Message); Render(); }
+        });
+        animate.AccessibleDescription = "Desmarque para manter os indicadores estáticos sem alterar o Windows.";
+        tips.SetToolTip(animate, animate.AccessibleDescription);
         status.Text = "Tema atual · " + selected + (systemTheme ? (light ? " (claro)" : " (escuro)") : "");
     }
 

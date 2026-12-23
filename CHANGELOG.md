@@ -1,5 +1,20 @@
 # Histórico do Winimize
 
+## 1.3.2
+
+### Novidades
+
+- Em **Otimização → Máximo → Aplicar Máximo**, escolha **Integral** para incluir a sequência da opção 1 do BAT ou **Só ajustes** para manter o comportamento anterior. A execução integral também está disponível quando os ajustes já conferem.
+- O resultado da execução integral compara 66 valores do Registro e 21 serviços com os destinos do BAT. Para um serviço contar como desativado, ele precisa estar parado e com a inicialização desativada. O Windows pode recusar alterações, inclusive no DoSvc.
+- A interface indica carregamentos e mostra o progresso do diagnóstico a cada uma das 30 amostras. As animações ficam ativas por padrão e podem ser desligadas em **Aparência**. A contagem continua visível.
+- A aplicação e a restauração de ajustes agora usam processamento em segundo plano para manter a janela responsiva.
+
+### Antes de escolher Integral
+
+**Faça backup e feche os demais programas.** A etapa adicional tenta parar serviços, substituir políticas locais, restringir atualizações, alterar TCP e energia, desativar a hibernação e adicionar uma exclusão da Steam ao Defender. Essa exclusão reduz a proteção da pasta de jogos. A limpeza de temporários é permanente e se repete a cada execução integral.
+
+**Restaurar** só recupera mudanças registradas pelo Winimize. A contagem dos 87 itens não confirma as operações adicionais de rede, energia, limpeza ou a exclusão da Steam.
+
 ## 1.3.1
 
 - O painel solicita permissão de administrador ao abrir. Cancelar encerra a abertura. O relatório automático após o logon continua sem solicitar elevação.

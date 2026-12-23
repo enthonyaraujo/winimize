@@ -2,15 +2,18 @@
 
 O Winimize é um aplicativo portátil para Windows x64. Acompanhe o uso de CPU e memória, revise o que inicia com o Windows e veja o efeito de cada ajuste antes de aplicá-lo.
 
-[**Baixar Winimize.exe para Windows x64**](https://github.com/enthonyaraujo/winimize/releases/latest/download/Winimize.exe) · [Notas da versão 1.3.1 e SHA-256](https://github.com/enthonyaraujo/winimize/releases/tag/1.3.1)
+[**Baixar Winimize.exe para Windows x64**](https://github.com/enthonyaraujo/winimize/releases/latest/download/Winimize.exe) · [Notas da versão 1.3.2 e SHA-256](https://github.com/enthonyaraujo/winimize/releases/tag/1.3.2)
 
 ![Painel do Winimize com dados de exemplo](docs/screenshots/painel.png)
 
-## Novidades da versão 1.3.1
+## Novidades da versão 1.3.2
 
-O painel agora solicita permissão de administrador ao abrir. Se você cancelar, o painel será fechado. A coleta automática do relatório após o logon continua sem pedir essa permissão.
+- **Máximo** oferece a execução **Integral** da sequência da opção 1 do BAT e mantém o caminho anterior em **Só ajustes**. O resultado da execução integral confere 66 valores do Registro e 21 serviços.
+- Os indicadores de carregamento acompanham consultas e gravações. O diagnóstico mostra quantas das 30 amostras já foram coletadas. Em **Aparência**, você pode desligar as animações.
 
-No modo **Máximo**, a prévia identifica serviços protegidos pelo Windows. Para o serviço de Otimização de Entrega (**DoSvc**), a ação depende do estado encontrado.
+### DoSvc no modo Máximo
+
+Na etapa **Só ajustes**, a prévia identifica serviços protegidos pelo Windows. Para o serviço de Otimização de Entrega (**DoSvc**), a ação depende do estado encontrado.
 
 | Estado do DoSvc protegido | O que o Winimize faz |
 | --- | --- |
@@ -19,17 +22,17 @@ No modo **Máximo**, a prévia identifica serviços protegidos pelo Windows. Par
 
 **Como conferir o resultado** — Após reiniciar, abra **Relatório** e confira separadamente o tipo de inicialização, o estado do serviço e a política de compartilhamento. Se o P2P foi desativado, é normal que o DoSvc continue em execução. A restauração recupera os valores anteriores registrados pelo Winimize.
 
-Uma mesma recusa de acesso agora aparece uma única vez no resultado.
+Em **Integral**, o BAT também tenta parar e desativar o DoSvc. O Windows pode recusar a operação. **Restaurar** só recupera mudanças registradas pelo Winimize.
 
 ## Como usar
 
 1. Abra **Winimize.exe** e autorize a execução como administrador quando o Windows solicitar. O executável portátil requer Windows PowerShell e ainda não tem assinatura digital.
-2. Em **Otimização**, escolha **Conservador**, **Personalizado** ou **Máximo**. Confira as ações e os efeitos, depois clique em **Aplicar otimização**.
+2. Em **Otimização**, escolha **Conservador**, **Personalizado** ou **Máximo**. Confira as ações e os efeitos antes de clicar em **Aplicar otimização** ou **Aplicar Máximo**.
 3. Se uma comparação tiver sido agendada, reinicie o computador quando for conveniente e entre na mesma conta. Consulte o resultado em **Relatório**.
 
 Para investigar o consumo antes de escolher, abra **Diagnóstico → Analisar por 30 s** e **Inicialização → Verificar entradas**. Confira os programas com maior impacto e marque individualmente os que deseja impedir de abrir no logon. **Relatório** reúne comparações recentes e exporta métricas em JSON.
 
-**Máximo inclui os 87 ajustes dos scripts** e pode restringir atualizações, reduzir o isolamento de serviços e afetar controles parentais. A prévia identifica as mudanças da conta e do computador. As do computador exigem confirmação administrativa. Os três tipos preservam o Defender e suas exclusões. A remoção de aplicativos continua separada.
+**Máximo → Aplicar Máximo → Integral** inclui os 87 ajustes e executa a sequência da opção 1 do BAT. Pode sobrescrever políticas, parar serviços, restringir atualizações, reduzir o isolamento de serviços, afetar controles parentais, adicionar uma exclusão da Steam no Defender e apagar temporários permanentemente. **Só ajustes** mantém a aplicação anterior do Winimize, sem a etapa do BAT. A remoção de aplicativos continua separada.
 
 Em **Otimização → Scripts originais e políticas**, escolha entre 47 políticas, 19 ajustes de jogos e 21 serviços. **Marcar todos** seleciona os itens disponíveis no escopo aberto. **PC como admin** abre uma janela separada para o computador. **Energia e limpeza** reúne as ações de manutenção.
 
